@@ -106,7 +106,7 @@ bun run db:migrate:remote    # when there are new migrations
 bun run deploy               # vite build && wrangler deploy
 ```
 
-Live at <https://split.shubhamkumar7051.workers.dev>.
+Live at <https://split.funlabs.systems> (and <https://split.shubhamkumar7051.workers.dev>).
 
 ## Backup and restore
 
