@@ -12,6 +12,8 @@ export default defineConfig(async () => {
         wrangler: { configPath: `${root}/wrangler.jsonc` },
         remoteBindings: false,
         miniflare: { bindings: { TEST_MIGRATIONS: migrations, DEV_AUTH: "1", GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "test-secret",
+            // Never the real Open Exchange Rates from tests, whatever .dev.vars holds: the dev table.
+            OXR_APP_ID: "",
             // Messy on purpose: parsing must trim, lowercase and skip blanks.
             ADMIN_EMAILS: " Root@Admin.Test ,second@admin.test,, " } },
       }),

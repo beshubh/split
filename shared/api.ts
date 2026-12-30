@@ -25,6 +25,10 @@ export interface Expense {
   deleted_at: number | null;
   version: number;
   shares: Share[];
+  /** Paid in another currency: what was paid, and the rate used (1 orig = fx_rate group, major units). */
+  orig_currency: string | null;
+  orig_amount: number | null;
+  fx_rate: number | null;
 }
 
 export interface Member {
@@ -118,6 +122,10 @@ export interface ExpenseWrite {
   split_mode: SplitMode;
   split_input: string;
   shares: Share[];
+  /** All three, or none: an expense paid in another currency. `amount` and shares stay in the group's. */
+  orig_currency?: string | null;
+  orig_amount?: number | null;
+  fx_rate?: number | null;
   /** Required on PUT. */
   base_version?: number;
 }

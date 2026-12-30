@@ -13,6 +13,7 @@ import { resetDevice, sessionReady } from "./session";
 import { isPending } from "./pending";
 import { conflicts, everSynced, me, net, outboxCount } from "./state";
 import { refreshUsers } from "./users";
+import { refreshFx } from "./fx";
 
 let running: Promise<void> | null = null;
 let again = false;
@@ -57,6 +58,7 @@ async function pullAll() {
   everSynced.value = true;
   net.value = "idle";
   void refreshUsers();
+  void refreshFx();
 }
 
 /**

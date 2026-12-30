@@ -1802,6 +1802,88 @@ p {
   }
 }
 
+/* paid in another currency: the symbol by the amount is a button; the conversion sits under it */
+button.pre {
+  appearance: none;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline dashed var(--line);
+  text-underline-offset: 6px;
+  touch-action: manipulation;
+}
+button.pre:active {
+  color: var(--accent);
+}
+button.pre:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.fx-line {
+  margin: -4px 0 10px;
+  color: var(--dim);
+  font-size: 13px;
+  text-align: center;
+}
+.fx-line b {
+  color: var(--fg);
+  font-size: 15px;
+}
+.cur-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 264px;
+  margin-top: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cur-row {
+  appearance: none;
+  display: grid;
+  grid-template-columns: 4ch minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.cur-row .ell {
+  color: var(--dim);
+}
+.cur-row .sym {
+  color: var(--dim);
+}
+.cur-row.on {
+  background: var(--fg);
+  color: var(--bg);
+}
+.cur-row.on .ell,
+.cur-row.on .sym {
+  color: var(--bg);
+}
+.cur-row:active {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.cur-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .cur-row:not(.on):hover {
+    background: color-mix(in srgb, var(--fg) 5%, transparent);
+  }
+}
+
 /* ---------- motion ---------- */
 
 .layer.anim-in-right {

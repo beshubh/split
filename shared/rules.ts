@@ -3,6 +3,7 @@
  */
 import type { ExpenseDelete, ExpenseWrite, Share } from "./api";
 import { CATEGORIES, LIMITS, SPLIT_MODES } from "./constants";
+import { isCurrency } from "./currencies";
 import { isUuid } from "./id";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -36,6 +37,26 @@ export const userName = (v: unknown) => cleanText(v, LIMITS.userName, 1);
 
 export function currency(v: unknown): Result<string> {
   return typeof v === "string" && /^[A-Z]{3}$/.test(v) ? { ok: true, value: v } : fail("currency must be a 3-letter code");
+}
+
+export type Fx = { orig_currency: string; orig_amount: number; fx_rate: number } | { orig_currency: null; orig_amount: null; fx_rate: null };
+const NO_FX = { orig_currency: null, orig_amount: null, fx_rate: null } as const;
+
+/**
+ * An expense paid in another currency carries all three of orig_currency, orig_amount and fx_rate;
+ * one in the group's currency carries none. Settlements are always in the group's currency.
+ */
+export function fx(v: Record<string, unknown>, kind: string, groupCurrency: string | undefined): Result<Fx> {
+  const { orig_currency: c, orig_amount: a, fx_rate: r } = v;
+  const none = (x: unknown) => x === undefined || x === null;
+  if (none(c) && none(a) && none(r)) return { ok: true, value: NO_FX };
+  if (none(c) || none(a) || none(r)) return fail("orig_currency, orig_amount and fx_rate go together");
+  if (kind !== "expense") return fail("a settlement is in the group's currency");
+  if (typeof c !== "string" || !isCurrency(c)) return fail("orig_currency isn't a currency we know");
+  if (c === groupCurrency) return fail("orig_currency is the group's own currency: leave it out");
+  if (!isMinor(a) || a === 0 || a > LIMITS.maxAmount) return fail("orig_amount must be a positive whole number of minor units, at most 10^12");
+  if (typeof r !== "number" || !Number.isFinite(r) || r <= 0 || r > 1e9) return fail("fx_rate must be a positive number");
+  return { ok: true, value: { orig_currency: c, orig_amount: a, fx_rate: r } };
 }
 
 /** Emails are compared trimmed and lowercased everywhere (allowlist, admins, sessions). */
@@ -97,7 +118,7 @@ export function shares(kind: "expense" | "settlement", amount: number, v: unknow
 }
 
 /** Full check of an expense create or update body. */
-export function expenseWrite(v: unknown, allowed: ReadonlySet<string>, opts: { needBase: boolean }): Result<ExpenseWrite> {
+export function expenseWrite(v: unknown, allowed: ReadonlySet<string>, opts: { needBase: boolean; currency?: string }): Result<ExpenseWrite> {
   if (!isObj(v)) return fail("expected an object");
   if (!isUuid(v.mutation_id)) return fail("mutation_id must be a UUID");
   if (!isUuid(v.id)) return fail("id must be a UUID");
@@ -122,6 +143,8 @@ export function expenseWrite(v: unknown, allowed: ReadonlySet<string>, opts: { n
   }
   const sh = shares(kind, amount, v.shares, allowed);
   if (!sh.ok) return sh;
+  const money = fx(v, kind, opts.currency);
+  if (!money.ok) return money;
   let base: number | undefined;
   if (opts.needBase) {
     if (!isMinor(v.base_version) || v.base_version === 0) return fail("base_version is required");
@@ -140,6 +163,7 @@ export function expenseWrite(v: unknown, allowed: ReadonlySet<string>, opts: { n
       split_mode: mode as ExpenseWrite["split_mode"],
       split_input: input,
       shares: sh.value,
+      ...money.value,
       ...(base !== undefined ? { base_version: base } : {}),
     },
   };

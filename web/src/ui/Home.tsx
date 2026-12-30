@@ -1,5 +1,7 @@
 import { useState } from "preact/hooks";
-import { APP_NAME, CURRENCIES } from "../../../shared/constants";
+import { APP_NAME, POPULAR_CURRENCIES } from "../../../shared/constants";
+import { currencySymbol } from "../../../shared/currencies";
+import { CurrencyPicker } from "./CurrencyPicker";
 import * as rules from "../../../shared/rules";
 import { createGroup } from "../store/actions";
 import { formatMoney } from "../../../shared/money";
@@ -171,6 +173,7 @@ export function Home() {
 export function NewGroupSheet() {
   const [name, setName] = useState("");
   const [cur, setCur] = useState("INR");
+  const [more, setMore] = useState(false);
   const [err, setErr] = useState("");
   const save = (e?: Event) => {
     e?.preventDefault();
@@ -198,12 +201,26 @@ export function NewGroupSheet() {
           currency
         </label>
         <div class="chips" role="radiogroup" aria-labelledby="cur-l">
-          {Object.entries(CURRENCIES).map(([code, c]) => (
+          {[...new Set<string>([...POPULAR_CURRENCIES, cur])].map((code) => (
             <button type="button" key={code} role="radio" aria-checked={cur === code} class={`pick${cur === code ? " on" : ""}`} onClick={() => setCur(code)}>
-              {c.symbol} {code.toLowerCase()}
+              {currencySymbol(code).trim() === code ? code.toLowerCase() : `${currencySymbol(code).trim()} ${code.toLowerCase()}`}
             </button>
           ))}
+          <button type="button" class="pick" aria-expanded={more} onClick={() => setMore(!more)}>
+            {more ? "fewer" : "other…"}
+          </button>
         </div>
+        {more && (
+          <CurrencyPicker
+            id="gcur-q"
+            value={cur}
+            recent={[]}
+            onPick={(c) => {
+              setCur(c);
+              setMore(false);
+            }}
+          />
+        )}
         <div class="err" role="alert">
           {err}
         </div>

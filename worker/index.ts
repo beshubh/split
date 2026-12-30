@@ -10,6 +10,7 @@ import { auth, isLocalHost } from "./auth";
 import { newInviteCode, sha256hex } from "./crypto";
 import * as db from "./db";
 import { ApiError, badRequest, notFound } from "./errors";
+import { fxRates } from "./fx";
 import { PRIVACY_HTML } from "./privacy";
 
 type AppEnv = { Bindings: CloudflareBindings; Variables: { user: Me } };
@@ -185,6 +186,16 @@ app.patch("/me", async (c) => {
 const devOpen = (c: C) => c.env.DEV_AUTH === "1" && isLocalHost(c.req.url);
 
 app.get("/users", async (c) => c.json({ users: await db.appUsers(c.env.DB, adminEmails(c.env), devOpen(c)) } satisfies UsersResponse));
+
+// ---------- exchange rates ----------
+
+app.get("/fx", async (c) => {
+  const date = c.req.query("date");
+  if (date !== undefined && !rules.isDate(date)) throw badRequest("date must be a real YYYY-MM-DD date");
+  const r = await fxRates(c.env, date ?? null, Date.now(), { dev: devOpen(c) });
+  if (!r) throw new ApiError(503, "fx_unavailable", "exchange rates aren't available right now");
+  return c.json(r);
+});
 
 // ---------- groups ----------
 
@@ -369,7 +380,7 @@ app.post("/groups/:id/expenses", async (c) => {
     if (ctx.mutationBy === user.id && ctx.existing?.group_id === groupId) return c.json(ctx.existing);
     throw new ApiError(409, "duplicate_mutation", "that mutation id was already used");
   }
-  const w = ok(rules.expenseWrite(body, ctx.active, { needBase: false }));
+  const w = ok(rules.expenseWrite(body, ctx.active, { needBase: false, currency: ctx.currency ?? undefined }));
   if (ctx.existing) throw new ApiError(409, "id_taken", "an expense with that id already exists", ctx.existing.group_id === groupId ? ctx.existing : null);
   const created = await db.createExpense(c.env.DB, user.id, groupId, ctx.me, w, uuidv7(), Date.now());
   if (!created) return expenseRejected(c, mutationId, w.id, groupId);
@@ -387,7 +398,7 @@ async function loadForChange(c: C) {
     if (ctx.mutationBy !== user.id) throw new ApiError(409, "duplicate_mutation", "that mutation id was already used");
     return { done: ctx.existing } as const;
   }
-  return { id, body, mutationId, me: ctx.me, existing: ctx.existing, active: ctx.active } as const;
+  return { id, body, mutationId, me: ctx.me, existing: ctx.existing, active: ctx.active, currency: ctx.currency ?? undefined } as const;
 }
 
 function assertFresh(existing: Expense, base: number) {
@@ -400,7 +411,7 @@ app.put("/expenses/:id", async (c) => {
   if ("done" in r) return c.json(r.done);
   // People already on the expense stay allowed even if they've since left the group.
   const allowed = new Set([...r.active, ...r.existing.shares.map((s) => s.member_id)]);
-  const w = ok(rules.expenseWrite(r.body, allowed, { needBase: true }));
+  const w = ok(rules.expenseWrite(r.body, allowed, { needBase: true, currency: r.currency }));
   if (w.id !== r.id) throw badRequest("id in the body doesn't match the URL");
   if (w.kind !== r.existing.kind) throw badRequest("can't turn an expense into a settlement or back");
   const base = w.base_version!;

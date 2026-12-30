@@ -13,6 +13,9 @@ export interface Meta {
   cursors: Record<string, number>;
   /** People on the app, as last fetched. */
   users: AppUser[];
+  /** Exchange rates: the latest, and recent past days by date. */
+  "fx:latest": import("./fx").LatestRates;
+  "fx:days": Record<string, import("../../../shared/fx").Rates>;
   [k: `activity:${string}`]: { items: Activity[]; next_before: number | null };
 }
 

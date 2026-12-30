@@ -412,7 +412,7 @@ interface ExpenseRow extends Omit<Expense, "shares"> {
 
 const EXPENSE_COLS = `e.id, e.group_id, e.kind, e.description, e.category, e.amount, e.spent_on,
   e.split_mode, e.split_input, e.created_by, e.updated_by, e.created_at, e.updated_at,
-  e.deleted_at, e.version,
+  e.deleted_at, e.version, e.orig_currency, e.orig_amount, e.fx_rate,
   (SELECT json_group_array(json_object('member_id', s.member_id, 'paid', s.paid, 'owed', s.owed))
      FROM expense_shares s WHERE s.expense_id = e.id) AS shares`;
 
@@ -436,7 +436,10 @@ export interface WriteContext {
 }
 
 /** One round trip for everything an expense write needs to decide what to do. */
-export async function writeContext(db: DB, a: { groupId: string | null; expenseId: string; userId: string; mutationId: string }): Promise<WriteContext & { groupId: string | null }> {
+export async function writeContext(
+  db: DB,
+  a: { groupId: string | null; expenseId: string; userId: string; mutationId: string },
+): Promise<WriteContext & { groupId: string | null; currency: string | null }> {
   const [mut, exp] = await db.batch<{ user_id: string } | ExpenseRow>([
     db.prepare(`SELECT user_id FROM mutations WHERE id = ?1`).bind(a.mutationId),
     expenseStmt(db, a.expenseId),
@@ -444,19 +447,21 @@ export async function writeContext(db: DB, a: { groupId: string | null; expenseI
   const existingRow = (exp!.results[0] as ExpenseRow | undefined) ?? null;
   const existing = existingRow ? toExpense(existingRow) : null;
   const groupId = a.groupId ?? existing?.group_id ?? null;
-  const ctx: WriteContext & { groupId: string | null } = {
+  const ctx: WriteContext & { groupId: string | null; currency: string | null } = {
     groupId,
+    currency: null,
     me: null,
     active: new Set(),
     existing,
     mutationBy: (mut!.results[0] as { user_id: string } | undefined)?.user_id ?? null,
   };
   if (!groupId) return ctx;
-  const { results } = await db
-    .prepare(`SELECT id, user_id FROM members WHERE group_id = ?1 AND removed_at IS NULL`)
-    .bind(groupId)
-    .run<{ id: string; user_id: string | null }>();
-  for (const m of results) {
+  const [ms, g] = await db.batch<{ id: string; user_id: string | null } | { currency: string }>([
+    db.prepare(`SELECT id, user_id FROM members WHERE group_id = ?1 AND removed_at IS NULL`).bind(groupId),
+    db.prepare(`SELECT currency FROM groups WHERE id = ?1`).bind(groupId),
+  ]);
+  ctx.currency = (g!.results[0] as { currency: string } | undefined)?.currency ?? null;
+  for (const m of ms!.results as { id: string; user_id: string | null }[]) {
     ctx.active.add(m.id);
     if (m.user_id === a.userId) ctx.me = m.id;
   }
@@ -471,14 +476,18 @@ const sharesStmt = (db: DB, expenseId: string, groupId: string, shares: Share[])
     )
     .bind(expenseId, groupId, JSON.stringify(shares));
 
-const summary = (e: Pick<Expense, "description" | "amount" | "category" | "spent_on" | "kind" | "shares">) => ({
+type Summarised = Pick<Expense, "description" | "amount" | "category" | "spent_on" | "kind" | "shares"> & Partial<Pick<Expense, "orig_currency" | "orig_amount" | "fx_rate">>;
+const summary = (e: Summarised) => ({
   kind: e.kind,
   description: e.description,
   amount: e.amount,
   category: e.category,
   spent_on: e.spent_on,
   shares: e.shares,
+  ...(e.orig_currency ? { orig_currency: e.orig_currency, orig_amount: e.orig_amount, fx_rate: e.fx_rate } : {}),
 });
+
+const fxArgs = (w: ExpenseWrite) => [w.orig_currency ?? null, w.orig_amount ?? null, w.fx_rate ?? null] as const;
 
 const EXPENSE_GUARD = `SELECT 1 FROM expenses e JOIN members m ON m.group_id = e.group_id
    WHERE e.id = ?4 AND e.version = ?5 AND e.deleted_at IS NULL AND m.user_id = ?2 AND m.removed_at IS NULL`;
@@ -491,10 +500,10 @@ export async function createExpense(db: DB, userId: string, groupId: string, me:
     db
       .prepare(
         `INSERT INTO expenses (id, group_id, kind, description, category, amount, spent_on, split_mode, split_input,
-                               created_by, updated_by, created_at, updated_at, version)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?11, version FROM groups WHERE id = ?2`,
+                               created_by, updated_by, created_at, updated_at, version, orig_currency, orig_amount, fx_rate)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?11, version, ?12, ?13, ?14 FROM groups WHERE id = ?2`,
       )
-      .bind(w.id, groupId, w.kind, w.description, w.category, w.amount, w.spent_on, w.split_mode, w.split_input, me, now),
+      .bind(w.id, groupId, w.kind, w.description, w.category, w.amount, w.spent_on, w.split_mode, w.split_input, me, now, ...fxArgs(w)),
     sharesStmt(db, w.id, groupId, w.shares),
     activityStmt(db, activityId, groupId, me, `${w.kind}.create`, { expense_id: w.id, after: summary(w) }, now),
     expenseStmt(db, w.id),
@@ -510,10 +519,11 @@ export async function updateExpense(db: DB, userId: string, me: string, before: 
     db
       .prepare(
         `UPDATE expenses SET kind = ?2, description = ?3, category = ?4, amount = ?5, spent_on = ?6, split_mode = ?7,
-                split_input = ?8, updated_by = ?9, updated_at = ?10, version = (SELECT version FROM groups WHERE id = ?11)
+                split_input = ?8, updated_by = ?9, updated_at = ?10, version = (SELECT version FROM groups WHERE id = ?11),
+                orig_currency = ?12, orig_amount = ?13, fx_rate = ?14
           WHERE id = ?1`,
       )
-      .bind(w.id, w.kind, w.description, w.category, w.amount, w.spent_on, w.split_mode, w.split_input, me, now, g),
+      .bind(w.id, w.kind, w.description, w.category, w.amount, w.spent_on, w.split_mode, w.split_input, me, now, g, ...fxArgs(w)),
     db.prepare(`DELETE FROM expense_shares WHERE expense_id = ?1`).bind(w.id),
     sharesStmt(db, w.id, g, w.shares),
     activityStmt(db, activityId, g, me, `${w.kind}.update`, { expense_id: w.id, before: summary(before), after: summary(w) }, now),
@@ -537,6 +547,30 @@ export async function deleteExpense(db: DB, userId: string, me: string, before: 
   return res ? toExpense(res[res.length - 1]!.results[0] as ExpenseRow) : null;
 }
 
+// ---------- exchange rates ----------
+
+export interface FxRow {
+  date: string;
+  rates_json: string;
+  fetched_at: number;
+}
+
+export async function fxCached(db: DB, date: string): Promise<FxRow | null> {
+  return db.prepare(`SELECT date, rates_json, fetched_at FROM fx_rates WHERE date = ?1`).bind(date).first<FxRow>();
+}
+
+/** The most recently fetched rates of any date: the fallback when the upstream is down. */
+export async function fxNewest(db: DB): Promise<FxRow | null> {
+  return db.prepare(`SELECT date, rates_json, fetched_at FROM fx_rates ORDER BY fetched_at DESC LIMIT 1`).first<FxRow>();
+}
+
+export async function fxStore(db: DB, date: string, ratesJson: string, now: number) {
+  await db
+    .prepare(`INSERT INTO fx_rates (date, rates_json, fetched_at) VALUES (?1, ?2, ?3) ON CONFLICT (date) DO UPDATE SET rates_json = ?2, fetched_at = ?3`)
+    .bind(date, ratesJson, now)
+    .run();
+}
+
 // ---------- activity ----------
 
 export async function activity(db: DB, groupId: string, before: number): Promise<Activity[]> {
@@ -558,6 +592,7 @@ const EXPENSE_JSON = `json_object('id', e.id, 'group_id', e.group_id, 'kind', e.
   'split_mode', e.split_mode, 'split_input', e.split_input, 'created_by', e.created_by,
   'updated_by', e.updated_by, 'created_at', e.created_at, 'updated_at', e.updated_at,
   'deleted_at', e.deleted_at, 'version', e.version,
+  'orig_currency', e.orig_currency, 'orig_amount', e.orig_amount, 'fx_rate', e.fx_rate,
   'shares', json((SELECT json_group_array(json_object('member_id', s.member_id, 'paid', s.paid, 'owed', s.owed))
                     FROM expense_shares s WHERE s.expense_id = e.id)))`;
 

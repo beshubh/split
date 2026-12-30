@@ -7,6 +7,8 @@ interface __BaseEnv_CloudflareBindings {
 	ADMIN_EMAILS: string;
 	DEV_AUTH: string;
 	GOOGLE_CLIENT_SECRET: string;
+	/** Open Exchange Rates app id: a secret (wrangler secret put OXR_APP_ID). Unset in dev and tests. */
+	OXR_APP_ID?: string;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {

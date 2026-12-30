@@ -285,20 +285,24 @@ export function InfoScreen({ gid }: { gid: string }) {
 // ---------- activity ----------
 
 function describe(a: Activity, name: (id: string) => string, cur: string): string {
-  let d: { after?: { description?: string; amount?: number }; before?: { description?: string; amount?: number }; name?: string; member_id?: string } = {};
+  type Money = { description?: string; amount?: number; orig_currency?: string; orig_amount?: number };
+  let d: { after?: Money; before?: Money; name?: string; member_id?: string } = {};
   try {
     d = JSON.parse(a.detail);
   } catch {
     // Keep going with nothing.
   }
   const what = d.after ?? d.before;
-  const money = what?.amount ? ` ${formatMoney(what.amount, cur)}` : "";
+  const show = (m: Money) =>
+    m.orig_currency && m.orig_amount ? `${formatMoney(m.orig_amount, m.orig_currency)} (${formatMoney(m.amount!, cur)})` : formatMoney(m.amount!, cur);
+  const money = what?.amount ? ` ${show(what)}` : "";
   const label = what?.description ? ` "${what.description}"` : "";
   switch (a.action) {
     case "expense.create":
       return `added${label}${money}`;
     case "expense.update": {
-      const was = d.before?.amount && d.after?.amount && d.before.amount !== d.after.amount ? ` (was ${formatMoney(d.before.amount, cur)})` : "";
+      const changed = d.before?.amount !== d.after?.amount || d.before?.orig_amount !== d.after?.orig_amount || d.before?.orig_currency !== d.after?.orig_currency;
+      const was = d.before?.amount && d.after?.amount && changed ? ` (was ${show(d.before)})` : "";
       return `edited${label}${money}${was}`;
     }
     case "expense.delete":

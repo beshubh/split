@@ -1,7 +1,8 @@
-import { CURRENCIES } from "./constants";
+import { currencyDecimals, currencySymbol } from "./currencies";
 
+/** Symbol and decimals (0, 2 or 3) for any supported currency. */
 export function currencyInfo(code: string): { symbol: string; decimals: number } {
-  return CURRENCIES[code] ?? { symbol: `${code} `, decimals: 2 };
+  return { symbol: currencySymbol(code), decimals: currencyDecimals(code) };
 }
 
 /**
@@ -10,7 +11,8 @@ export function currencyInfo(code: string): { symbol: string; decimals: number }
  */
 export function parseMoney(input: string, currency = "INR"): number | null {
   const { decimals } = currencyInfo(currency);
-  const s = input.trim().replace(/^[₹$€£¥]/, "").replace(/[,\s_]/g, "");
+  // A leading symbol ("₹", "A$", "CA$") or code ("CHF 12") is fine.
+  const s = input.trim().replace(/^(?:[A-Za-z]{0,3}\p{Sc}|[A-Z]{3}\s)/u, "").replace(/[,\s_]/g, "");
   if (!/^\d*(\.\d*)?$/.test(s) || s === "" || s === ".") return null;
   const [int = "", frac = ""] = s.split(".");
   if (frac.length > decimals) return null;

@@ -100,7 +100,7 @@ type FieldProps = {
   placeholder?: string;
   maxLength?: number;
   inputMode?: "decimal" | "numeric" | "text" | "email";
-  enterKeyHint?: "done" | "next" | "go";
+  enterKeyHint?: "done" | "next" | "go" | "search";
   autoFocus?: boolean;
   autoCapitalize?: "off" | "characters" | "words";
   autocomplete?: string;
@@ -109,6 +109,9 @@ type FieldProps = {
   "aria-label"?: string;
   "aria-invalid"?: boolean;
   pre?: string;
+  /** Makes the prefix (e.g. the currency symbol) a button. */
+  onPre?: () => void;
+  preLabel?: string;
   big?: boolean;
   /** Size the input to its text, so it can sit centred with the block cursor right after it. */
   fit?: boolean;
@@ -119,7 +122,7 @@ type FieldProps = {
  * A text input with a blinking block cursor while focused, when the caret is at the end
  * (the font is monospace, so the position is just length × char width). Elsewhere the native caret shows.
  */
-export function Field({ pre, big, fit, inputRef, ...rest }: FieldProps) {
+export function Field({ pre, onPre, preLabel, big, fit, inputRef, ...rest }: FieldProps) {
   const el = useRef<HTMLInputElement | null>(null);
   const [x, setX] = useState<number | null>(null);
   const update = () => {
@@ -138,11 +141,16 @@ export function Field({ pre, big, fit, inputRef, ...rest }: FieldProps) {
   }, []);
   return (
     <div class={`field${x !== null ? " block" : ""}`}>
-      {pre && (
-        <span class="pre" aria-hidden="true">
-          {pre}
-        </span>
-      )}
+      {pre &&
+        (onPre ? (
+          <button type="button" class="pre" aria-label={preLabel} onClick={onPre}>
+            {pre}
+          </button>
+        ) : (
+          <span class="pre" aria-hidden="true">
+            {pre}
+          </span>
+        ))}
       <input
         {...rest}
         class={big ? "big" : undefined}

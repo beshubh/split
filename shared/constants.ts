@@ -27,10 +27,5 @@ export type Category = (typeof CATEGORIES)[number];
 export const SPLIT_MODES = ["equal", "exact", "percent", "shares"] as const;
 export type SplitMode = (typeof SPLIT_MODES)[number];
 
-export const CURRENCIES: Record<string, { symbol: string; decimals: number }> = {
-  INR: { symbol: "₹", decimals: 2 },
-  USD: { symbol: "$", decimals: 2 },
-  EUR: { symbol: "€", decimals: 2 },
-  GBP: { symbol: "£", decimals: 2 },
-  JPY: { symbol: "¥", decimals: 0 },
-};
+/** Offered first when picking a currency. The full list is in currencies.ts. */
+export const POPULAR_CURRENCIES = ["INR", "USD", "EUR", "GBP", "JPY", "AED", "SGD", "THB"] as const;

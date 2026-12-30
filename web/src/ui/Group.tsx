@@ -29,7 +29,9 @@ function items(entries: LocalExpense[]): Item[] {
 
 function payerText(v: GroupView, e: LocalExpense): string {
   const payers = e.shares.filter((s) => s.paid > 0);
-  const amount = formatMoney(e.amount, v.group.currency);
+  const converted = formatMoney(e.amount, v.group.currency);
+  // Paid in another currency: what was paid, then what it counts as here.
+  const amount = e.orig_currency && e.orig_amount ? `${formatMoney(e.orig_amount, e.orig_currency)} (${converted})` : converted;
   if (payers.length === 1) return `${memberName(v, payers[0]!.member_id)} paid ${amount}`;
   return `${payers.length} people paid ${amount}`;
 }
@@ -48,7 +50,7 @@ function Entry({ v, e }: { v: GroupView; e: LocalExpense }) {
       <span class="tag">[{settle ? "paid" : e.category}]</span>
       <span class="ell t">{title}</span>
       <span class="lbl">{settle ? "" : effect === null ? "not involved" : effect === 0 ? "even" : effect > 0 ? "you lent" : "you owe"}</span>
-      <span class="who ell">{settle ? `settlement, ${formatMoney(e.amount, cur)}` : payerText(v, e)}</span>
+      <span class={e.orig_currency ? "who" : "who ell"}>{settle ? `settlement, ${formatMoney(e.amount, cur)}` : payerText(v, e)}</span>
       {settle ? (
         <Money v={e.amount} cur={cur} class="mine" />
       ) : effect === null || effect === 0 ? (

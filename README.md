@@ -67,7 +67,15 @@ bun run db:migrate:remote     # production
    GOOGLE_CLIENT_SECRET=...
    ```
 
-**Who can sign in.** Sign-in is invite-only. The admins in `vars.ADMIN_EMAILS` (comma-separated, case doesn't matter) can always sign in and can't be removed. Under **you → access** they add or remove other Google accounts (table `allowed_emails`, migration `0002`). Removing someone signs them out on every device at once. An account that isn't on the list gets no user row and no session: the login screen names it and offers "try another google account", keeping the page they were going to (such as a group invite link). The localhost dev login skips the list.
+**Who can sign in.** Sign-in is invite-only. The admins in `vars.ADMIN_EMAILS` (comma-separated, case doesn't matter) can always sign in and can't be removed. On the **admin** page they add or remove other Google accounts (table `allowed_emails`, migration `0002`). Removing someone signs them out on every device at once. An account that isn't on the list gets no user row and no session: the login screen names it and offers "try another google account", keeping the page they were going to (such as a group invite link). The localhost dev login skips the list.
+
+**Exchange rates.** An expense can be paid in any of 163 currencies (every everyday currency [Open Exchange Rates](https://openexchangerates.org/) quotes; precious metals and crypto are left out). The Worker fetches USD-based rates with your app id, which is a secret; the free plan is enough:
+
+```sh
+npx wrangler secret put OXR_APP_ID      # production
+```
+
+and for local dev, `OXR_APP_ID=...` in `.dev.vars`. Without one, localhost with `DEV_AUTH=1` uses a fixed table (1 EUR = ₹100, 1 JPY = ₹0.55), and the API tests always do. Rates are kept in D1 (table `fx_rates`, migration `0003`): a past day's for good, the latest for 6 hours, so each day costs one upstream request. If the upstream fails, the newest kept rates are served marked stale. Phones keep the latest rates and recent days, so converting works offline. Amounts and shares are always stored in the group's currency; the original currency, amount and rate are kept alongside for display and editing. Anyone can override the rate, or type the total from their card statement.
 
 After changing bindings, regenerate the `Env` types with `bun run types`.
 
@@ -98,6 +106,7 @@ The API tests include, for every route, a request from a stranger and from a for
 - the conflict choice, with neither side's edit lost
 - a sync running while profile and member changes are still queued doesn't undo them
 - an edit whose create the server refused parks instead of blocking the queue
+- euro and yen expenses in a rupee group (an exact split in euros, a card-statement total), seen by the other person, reopened for editing, and converted offline
 - opening in airplane mode from the service worker; `/api/` never served from cache
 - the update bar: waits for a tap, disabled while a form is open
 - warm start and scrolling with 2,000 expenses

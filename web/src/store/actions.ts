@@ -13,6 +13,7 @@ import { expenses, groups, type LocalExpense, me, members, say } from "./state";
 export type ExpenseDraft = Omit<ExpenseWrite, "mutation_id" | "id" | "base_version">;
 
 const now = () => Date.now();
+const NO_FX = { orig_currency: null, orig_amount: null, fx_rate: null };
 
 export function createGroup(name: string, currency: string): string {
   const user = me.value!;
@@ -65,7 +66,7 @@ export function addExpense(gid: string, d: ExpenseDraft): string {
   const g = groups.value[gid]!;
   const id = uuidv7();
   const t = now();
-  const e: LocalExpense = { ...d, id, group_id: gid, created_by: g.my_member_id, updated_by: g.my_member_id, created_at: t, updated_at: t, deleted_at: null, version: 0, pending: true };
+  const e: LocalExpense = { ...NO_FX, ...d, id, group_id: gid, created_by: g.my_member_id, updated_by: g.my_member_id, created_at: t, updated_at: t, deleted_at: null, version: 0, pending: true };
   commit({ expenses: [e] }, { t: "expense.create", gid, eid: id, body: { ...d, mutation_id: uuidv7(), id } });
   return id;
 }
@@ -78,7 +79,8 @@ export function editExpense(gid: string, eid: string, d: ExpenseDraft, base?: nu
   const cur = findExpense(gid, eid);
   if (!cur) return;
   const g = groups.value[gid]!;
-  const e: LocalExpense = { ...cur, ...d, updated_by: g.my_member_id, updated_at: now(), pending: true, conflict: false };
+  // Fields the draft leaves out are cleared, as the server does: an edit back to the group's currency drops the rate.
+  const e: LocalExpense = { ...cur, ...NO_FX, ...d, updated_by: g.my_member_id, updated_at: now(), pending: true, conflict: false };
   // The version the person was looking at. 0 if the server hasn't confirmed the create yet.
   const base_version = base ?? cur.version;
   commit({ expenses: [e] }, { t: "expense.update", gid, eid, body: { ...d, mutation_id: uuidv7(), id: eid, base_version } });

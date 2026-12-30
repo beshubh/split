@@ -11,23 +11,26 @@ import { markSessionReady, resetDevice } from "./session";
 import { appUsers, everSynced, loaded, me, net } from "./state";
 import { startSync } from "./sync";
 import { refreshUsers } from "./users";
+import { fxLatest, type LatestRates, refreshFx } from "./fx";
 
 export async function boot(groupVisible: () => boolean) {
   try {
     const tx = (await db()).transaction(ALL, "readonly");
-    const [gs, ms, es, storedMe, cursors, users] = await Promise.all([
+    const [gs, ms, es, storedMe, cursors, users, rates] = await Promise.all([
       tx.objectStore("groups").getAll(),
       tx.objectStore("members").getAll(),
       tx.objectStore("expenses").getAll(),
       tx.objectStore("meta").get("me"),
       tx.objectStore("meta").get("cursors"),
       tx.objectStore("meta").get("users"),
+      tx.objectStore("meta").get("fx:latest"),
     ]);
     const byGroup: Record<string, Member[]> = {};
     for (const m of ms) (byGroup[m.group_id] ??= []).push(m);
     apply({ groups: gs, members: byGroup, expenses: es });
     if (storedMe) me.value = storedMe as Me;
     if (users) appUsers.value = users as AppUser[];
+    if (rates) fxLatest.value = rates as LatestRates;
     everSynced.value = cursors !== undefined;
     await loadConflicts();
   } catch (e) {
@@ -59,4 +62,5 @@ export async function boot(groupVisible: () => boolean) {
   markSessionReady();
   startSync(groupVisible);
   void refreshUsers(true);
+  void refreshFx();
 }
