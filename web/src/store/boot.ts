@@ -31,6 +31,8 @@ export async function boot(groupVisible: () => boolean) {
     console.warn("IndexedDB unavailable", e);
   }
   loaded.value = true;
+  // The first frame painted with local data: what the warm-start budget measures.
+  requestAnimationFrame(() => performance.mark("split:ready"));
 
   if (!me.value) {
     const r = await api<Me>("GET", "/me");

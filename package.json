@@ -12,7 +12,8 @@
     "test": "vitest run",
     "db:migrate": "wrangler d1 migrations apply split --local",
     "db:migrate:remote": "wrangler d1 migrations apply split --remote",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "budgets": "vite build && node scripts/budgets.mjs"
   },
   "dependencies": {
     "@preact/signals": "^2.12.0",

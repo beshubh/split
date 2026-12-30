@@ -30,6 +30,7 @@ app.onError((err, c) => {
 app.use("*", async (c, next) => {
   await next();
   c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
 });
 
 // Cross-site requests can't change anything: every mutating request must come from our own origin.
