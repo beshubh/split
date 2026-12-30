@@ -13,7 +13,12 @@ export function App() {
   if (!loaded.value) return null;
   if (!me.value || r.s === "login") {
     const next = r.s === "login" ? (new URLSearchParams(location.search).get("next") ?? "/") : path.value;
-    return <LoginScreen next={next} />;
+    return (
+      <>
+        <UpdateBar />
+        <LoginScreen next={next} />
+      </>
+    );
   }
   let screen;
   let sheet = null;
