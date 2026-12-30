@@ -4,6 +4,7 @@
  * If the upstream fails, the newest cached rates are served, marked stale.
  * The app id never appears in a response or a log line.
  */
+import { isCurrency } from "../shared/currencies";
 import type { FxResponse, Rates } from "../shared/fx";
 import * as db from "./db";
 import { devRates } from "./fx-dev";
@@ -13,15 +14,18 @@ const OXR = "https://openexchangerates.org/api";
 
 export const todayUtc = (now: number) => new Date(now).toISOString().slice(0, 10);
 
-/** Every rate a finite positive number with a 3-letter code, or null (the whole table is refused). */
+/**
+ * Keeps only valid, positive rates for currencies we know. Skipping an oddball or deprecated
+ * upstream entry keeps the rest of the table working; an empty table or missing USD is refused.
+ */
 export function cleanRates(v: unknown): Rates | null {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
   const out: Rates = {};
   for (const [k, x] of Object.entries(v)) {
-    if (!/^[A-Z]{3}$/.test(k) || typeof x !== "number" || !Number.isFinite(x) || x <= 0) return null;
+    if (!isCurrency(k) || typeof x !== "number" || !Number.isFinite(x) || x <= 0) continue;
     out[k] = x;
   }
-  return Object.keys(out).length ? out : null;
+  return out.USD ? out : null;
 }
 
 async function upstream(appId: string, date: string | null, fetcher: typeof fetch): Promise<Rates | null> {

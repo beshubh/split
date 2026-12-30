@@ -81,8 +81,13 @@ describe("fxRates: caching Open Exchange Rates in D1", () => {
     expect(up.urls).toHaveLength(2);
   });
 
-  it("never caches a table with a rate that isn't a positive number", async () => {
-    for (const bad of [{ USD: 1, EUR: -1 }, { USD: 1, EUR: 0 }, { USD: 1, EUR: "0.9" }, { USD: 1, EUR: null }, {}, [1, 2], "x"]) {
+  it("filters out invalid or non-currency entries without breaking the table, and refuses empty/no-USD payloads", async () => {
+    const mixed = upstream(() => Response.json({ rates: { USD: 1, EUR: 0.9, BTC: 0.00001, WEIRD: 2, ZWL: 0, INR: -5, GBP: null } }));
+    const ok = await fxRates(live, "2024-03-02", now, { dev: false, fetcher: mixed.fetcher });
+    expect(ok).toEqual({ date: "2024-03-02", base: "USD", rates: { USD: 1, EUR: 0.9 } });
+
+    await env.DB.prepare("DELETE FROM fx_rates").run();
+    for (const bad of [{ EUR: 0.9 }, { USD: 0, EUR: 0.9 }, { USD: "1" }, {}, [1, 2], "x"]) {
       const up = upstream(() => Response.json({ rates: bad }));
       expect(await fxRates(live, "2024-03-01", now, { dev: false, fetcher: up.fetcher })).toBeNull();
     }

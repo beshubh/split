@@ -34,9 +34,9 @@ export const tidyRate = (r: number) => Number(r.toPrecision(6));
  * units. Never 0 for a real amount: a tiny expense still counts as the smallest unit.
  */
 export function convertMinor(origMinor: number, origCur: string, groupCur: string, rate: number): number {
-  if (origMinor <= 0) return 0;
+  if (origMinor <= 0 || !Number.isFinite(rate) || rate <= 0) return 0;
   const v = Math.round(origMinor * rate * 10 ** (currencyDecimals(groupCur) - currencyDecimals(origCur)));
-  return Math.max(1, v);
+  return Number.isSafeInteger(v) ? Math.max(1, v) : 0;
 }
 
 /** The rate a converted total implies, e.g. from a card statement: total / original, in major units. */
