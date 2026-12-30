@@ -1,0 +1,121 @@
+import type { SplitMode } from "./constants";
+
+export interface Share {
+  member_id: string;
+  paid: number;
+  owed: number;
+}
+
+export type ExpenseKind = "expense" | "settlement";
+
+export interface Expense {
+  id: string;
+  group_id: string;
+  kind: ExpenseKind;
+  description: string;
+  category: string;
+  amount: number;
+  spent_on: string;
+  split_mode: SplitMode;
+  split_input: string;
+  created_by: string;
+  updated_by: string;
+  created_at: number;
+  updated_at: number;
+  deleted_at: number | null;
+  version: number;
+  shares: Share[];
+}
+
+export interface Member {
+  id: string;
+  group_id: string;
+  user_id: string | null;
+  name: string;
+  upi_id: string | null;
+  created_at: number;
+  removed_at: number | null;
+}
+
+export interface Group {
+  id: string;
+  name: string;
+  currency: string;
+  invite_code: string;
+  version: number;
+  created_by: string;
+  created_at: number;
+  archived_at: number | null;
+  /** The caller's member row in this group. */
+  my_member_id: string;
+}
+
+export interface Me {
+  id: string;
+  email: string;
+  name: string;
+  upi_id: string | null;
+}
+
+export interface SyncRequest {
+  groups: Record<string, number>;
+}
+
+export interface GroupDelta {
+  group: Group;
+  members: Member[];
+  /** Ordered by version. Includes soft-deleted rows. */
+  expenses: Expense[];
+  /** Send this back as the group's version next time. Equals group.version when complete. */
+  cursor: number;
+}
+
+export interface SyncResponse {
+  me: Me;
+  groups: GroupDelta[];
+  /** Groups in the request the caller can no longer see. */
+  gone: string[];
+  /** More changes are waiting: call again with the new cursors. */
+  more: boolean;
+}
+
+/** Body of POST /groups/{id}/expenses and PUT /expenses/{id}. */
+export interface ExpenseWrite {
+  mutation_id: string;
+  id: string;
+  kind: ExpenseKind;
+  description: string;
+  category: string;
+  amount: number;
+  spent_on: string;
+  split_mode: SplitMode;
+  split_input: string;
+  shares: Share[];
+  /** Required on PUT. */
+  base_version?: number;
+}
+
+export interface ExpenseDelete {
+  mutation_id: string;
+  base_version: number;
+}
+
+export interface InvitePreview {
+  group: { id: string; name: string; currency: string; member_count: number };
+  /** Names nobody has claimed yet. */
+  unclaimed: { id: string; name: string }[];
+  already_member: boolean;
+}
+
+export interface Activity {
+  id: string;
+  group_id: string;
+  member_id: string;
+  action: string;
+  detail: string;
+  created_at: number;
+}
+
+export interface ApiErrorBody {
+  error: { code: string; message: string; current?: Expense | null };
+}

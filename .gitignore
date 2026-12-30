@@ -1,0 +1,12 @@
+node_modules
+dist
+.wrangler
+.dev.vars
+.dev.vars.*
+worker/worker-configuration.d.ts.bak
+test-results
+playwright-report
+screenshots
+*.log
+.DS_Store
+.cloudflare
