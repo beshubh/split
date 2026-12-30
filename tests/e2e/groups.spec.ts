@@ -173,3 +173,35 @@ test("new invite code: shown at once, old one dead, new one works", async ({ bro
   await join(b, fresh);
   await expect(active(b).locator(".top h1")).toHaveText("trip");
 });
+
+test("adding by name suggests people from your other groups", async ({ page }) => {
+  await signIn(page, "asha");
+  const flat = await newGroup(page, "flat");
+  await page.goto(`/g/${flat}/info`);
+  for (const name of ["rahul", "meera"]) {
+    await page.fill("#addname", name);
+    await btn(page, "add").click();
+    await expect(page.locator(".kv", { hasText: name })).toBeVisible();
+  }
+  // Your only group: nothing to suggest.
+  await expect(page.locator(".suggest")).toHaveCount(0);
+  await waitIdle(page);
+
+  await page.goto("/");
+  const trip = await newGroup(page, "trip");
+  await page.goto(`/g/${trip}/info`);
+  const chips = page.locator(".suggest .pick");
+  await expect(chips).toHaveText(["+ meera", "+ rahul"]);
+  // Typing narrows it; one tap adds.
+  await page.fill("#addname", "ra");
+  // Names starting with the text come before names containing it.
+  await expect(chips).toHaveText(["+ rahul", "+ meera"]);
+  await page.fill("#addname", "rah");
+  await expect(chips).toHaveText(["+ rahul"]);
+  await page.getByRole("button", { name: "add rahul" }).click();
+  await expect(page.locator(".kv", { hasText: "rahul" })).toBeVisible();
+  await expect(page.locator("#addname")).toHaveValue("");
+  await expect(chips).toHaveText(["+ meera"]);
+  await waitIdle(page);
+  expect((await serverGroup(page, trip))?.members.map((m) => m.name).sort()).toEqual(["asha", "rahul"]);
+});

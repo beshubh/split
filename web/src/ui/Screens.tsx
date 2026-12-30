@@ -9,13 +9,14 @@ import { addMember, joinInvite, previewInvite, removeMember, rotateInvite, updat
 import { api } from "../store/api";
 import { sessionReady } from "../store/session";
 import { cachedActivity, resolveConflict, signOut, syncNow } from "../store/sync";
-import { conflicts, groups, groupView, me, memberName, outboxCount, say } from "../store/state";
+import { conflicts, groups, groupView, me, memberName, members, outboxCount, say } from "../store/state";
 import { Band, Btn, Empty, Field, Logo, Money, Pane, Rule, Status, Top } from "./components";
 import { dayLabel } from "./format";
 import { canPrompt, installHint, isIos, promptInstall, standalone } from "./install";
 import { GroupPending, useGroup } from "./loading";
 import { groupHue, monogram } from "./look";
 import { navigate, scrollRef } from "./router";
+import { suggestNames } from "./suggest";
 
 async function copy(text: string, what: string) {
   try {
@@ -40,15 +41,19 @@ export function InfoScreen({ gid }: { gid: string }) {
   const g = v.group;
   const cur = g.currency;
   const link = g.invite_code ? `${location.origin}/join/${g.invite_code}` : "";
-  const add = (e: Event) => {
-    e.preventDefault();
-    const n = rules.memberName(newName);
+  const addNamed = (name: string) => {
+    const n = rules.memberName(name);
     if (!n.ok) return setErr(`name: ${n.error}`);
     if (v.active.length >= 50) return setErr("a group can have at most 50 people");
     addMember(gid, n.value);
     setNewName("");
     setErr("");
   };
+  const add = (e: Event) => {
+    e.preventDefault();
+    addNamed(newName);
+  };
+  const suggestions = suggestNames(gid, groups.value, members.value, newName, newName.trim() ? 6 : 4);
   return (
     <div class="screen">
       <main class="scroll banded" ref={scrollRef}>
@@ -144,6 +149,15 @@ export function InfoScreen({ gid }: { gid: string }) {
             </div>
             <Btn type="submit">add</Btn>
           </form>
+          {suggestions.length > 0 && (
+            <div class="suggest" role="group" aria-label="people from your other groups">
+              {suggestions.map((n) => (
+                <button type="button" class="pick" key={n} aria-label={`add ${n}`} onClick={() => addNamed(n)}>
+                  + {n}
+                </button>
+              ))}
+            </div>
+          )}
           <div class="err" role="alert">
             {err}
           </div>
