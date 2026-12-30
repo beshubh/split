@@ -1,0 +1,565 @@
+import { useEffect, useState } from "preact/hooks";
+import type { Activity, InvitePreview } from "../../../shared/api";
+import { APP_NAME } from "../../../shared/constants";
+import { formatInvite, normalizeInvite } from "../../../shared/invite";
+import { formatMoney } from "../../../shared/money";
+import * as rules from "../../../shared/rules";
+import { addMember, joinInvite, previewInvite, removeMember, rotateInvite, updateGroup, updateMe } from "../store/actions";
+import { cachedActivity, resolveConflict, signOut } from "../store/sync";
+import { conflicts, groupView, me, memberName, outboxCount, say } from "../store/state";
+import { Btn, Empty, Field, Logo, Money, Rule, Status, Top } from "./components";
+import { dayLabel } from "./format";
+import { canPrompt, installHint, isIos, promptInstall, standalone } from "./install";
+import { navigate, scrollRef } from "./router";
+
+async function copy(text: string, what: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    say(`${what} copied`);
+  } catch {
+    say(text, 6000);
+  }
+}
+
+// ---------- group info: invite, people, settings ----------
+
+export function InfoScreen({ gid }: { gid: string }) {
+  const v = groupView(gid).value;
+  const [newName, setNewName] = useState("");
+  const [rename, setRename] = useState<string | null>(null);
+  const [err, setErr] = useState("");
+  if (!v) return null;
+  const g = v.group;
+  const cur = g.currency;
+  const link = g.invite_code ? `${location.origin}/join/${g.invite_code}` : "";
+  const add = (e: Event) => {
+    e.preventDefault();
+    const n = rules.memberName(newName);
+    if (!n.ok) return setErr(`name: ${n.error}`);
+    if (v.active.length >= 50) return setErr("a group can have at most 50 people");
+    addMember(gid, n.value);
+    setNewName("");
+    setErr("");
+  };
+  return (
+    <div class="screen">
+      <Top title={g.name} backTo={`/g/${gid}`} right={<Status />} />
+      <main class="scroll" ref={scrollRef}>
+        <Rule label="invite" />
+        {g.invite_code ? (
+          <>
+            <p class="dim">send the link, or have them type the code on the join screen.</p>
+            <div class="code" aria-label={`invite code ${formatInvite(g.invite_code).split("").join(" ")}`}>
+              {formatInvite(g.invite_code)}
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", margin: "0 -8px" }}>
+              {"share" in navigator && (
+                <Btn
+                  primary
+                  onClick={() => navigator.share({ title: `join ${g.name} on ${APP_NAME}`, text: `join "${g.name}" on ${APP_NAME}. code ${formatInvite(g.invite_code)}`, url: link }).catch(() => undefined)}
+                >
+                  share link
+                </Btn>
+              )}
+              <Btn onClick={() => copy(link, "link")}>copy link</Btn>
+              <Btn onClick={() => copy(formatInvite(g.invite_code), "code")}>copy code</Btn>
+              <Btn onClick={() => rotateInvite(gid)}>new code</Btn>
+            </div>
+          </>
+        ) : (
+          <p class="dim">the invite code appears once this group reaches the server.</p>
+        )}
+        <Rule label={`people (${v.active.length})`} />
+        {v.active.map((m) => {
+          const b = v.bal[m.id] ?? 0;
+          return (
+            <div class="kv" key={m.id}>
+              <span class="ell">
+                {m.id === g.my_member_id ? `you (${m.name})` : m.name}
+                {m.user_id === null && <span class="dim"> · not joined</span>}
+              </span>
+              <span>
+                {b === 0 ? <span class="dim">settled</span> : <Money v={b} cur={cur} sign />}
+                {b === 0 && m.id !== g.my_member_id && (
+                  <Btn danger label={`remove ${m.name}`} onClick={() => removeMember(gid, m.id)}>
+                    remove
+                  </Btn>
+                )}
+              </span>
+            </div>
+          );
+        })}
+        <form onSubmit={add} style={{ display: "flex", alignItems: "flex-end", gap: "8px" }}>
+          <div style={{ flex: 1 }}>
+            <label class="f" for="addname">
+              add someone by name
+            </label>
+            <Field id="addname" value={newName} maxLength={40} placeholder="rahul" enterKeyHint="done" onInput={(e) => setNewName((e.target as HTMLInputElement).value)} />
+          </div>
+          <Btn type="submit">add</Btn>
+        </form>
+        <div class="err" role="alert">
+          {err}
+        </div>
+        <p class="dim">they can claim their name when they join, and keep everything so far.</p>
+        <Rule label="group" />
+        {rename === null ? (
+          <div class="kv">
+            <span class="ell">{g.name}</span>
+            <Btn onClick={() => setRename(g.name)}>rename</Btn>
+          </div>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const n = rules.groupName(rename);
+              if (!n.ok) return setErr(`name: ${n.error}`);
+              updateGroup(gid, { name: n.value });
+              setRename(null);
+            }}
+            style={{ display: "flex", alignItems: "center", gap: "8px" }}
+          >
+            <div style={{ flex: 1 }}>
+              <Field value={rename} maxLength={60} aria-label="group name" autoFocus onInput={(e) => setRename((e.target as HTMLInputElement).value)} />
+            </div>
+            <Btn type="submit" primary>
+              save
+            </Btn>
+          </form>
+        )}
+        <div style={{ display: "flex", flexWrap: "wrap", margin: "0 -8px" }}>
+          <Btn href={`/g/${gid}/activity`}>history</Btn>
+          <Btn onClick={() => updateGroup(gid, { archived: g.archived_at === null })}>{g.archived_at === null ? "archive" : "unarchive"}</Btn>
+          {v.mine === 0 && (
+            <Btn
+              danger
+              onClick={() => {
+                removeMember(gid, g.my_member_id);
+                navigate("/", { replace: true, back: true });
+              }}
+            >
+              leave group
+            </Btn>
+          )}
+        </div>
+        {v.mine !== 0 && <p class="dim">you can leave once you're settled up.</p>}
+      </main>
+    </div>
+  );
+}
+
+// ---------- activity ----------
+
+function describe(a: Activity, name: (id: string) => string, cur: string): string {
+  let d: { after?: { description?: string; amount?: number }; before?: { description?: string; amount?: number }; name?: string; member_id?: string } = {};
+  try {
+    d = JSON.parse(a.detail);
+  } catch {
+    // Keep going with nothing.
+  }
+  const what = d.after ?? d.before;
+  const money = what?.amount ? ` ${formatMoney(what.amount, cur)}` : "";
+  const label = what?.description ? ` "${what.description}"` : "";
+  switch (a.action) {
+    case "expense.create":
+      return `added${label}${money}`;
+    case "expense.update": {
+      const was = d.before?.amount && d.after?.amount && d.before.amount !== d.after.amount ? ` (was ${formatMoney(d.before.amount, cur)})` : "";
+      return `edited${label}${money}${was}`;
+    }
+    case "expense.delete":
+      return `deleted${label}${money}`;
+    case "settlement.create":
+      return `recorded a payment${money}`;
+    case "settlement.update":
+      return `edited a payment${money}`;
+    case "settlement.delete":
+      return `deleted a payment${money}`;
+    case "member.add":
+      return `added ${d.name ?? "someone"}`;
+    case "member.remove":
+      return `removed ${name(d.member_id ?? "")}`;
+    case "member.join":
+      return "joined";
+    case "member.claim":
+      return "joined and claimed their name";
+    case "group.create":
+      return "started the group";
+    case "group.update":
+      return "changed the group";
+    case "invite.rotate":
+      return "made a new invite code";
+    default:
+      return a.action;
+  }
+}
+
+export function ActivityScreen({ gid }: { gid: string }) {
+  const v = groupView(gid).value;
+  const [items, setItems] = useState<Activity[] | null>(null);
+  const [next, setNext] = useState<number | null>(null);
+  const [state, setState] = useState<"idle" | "loading" | "offline">("idle");
+  const load = async (before: number | null) => {
+    setState("loading");
+    const r = await cachedActivity(gid, before, (cached) => before === null && setItems((cur) => cur ?? cached));
+    if (!r) return setState("offline");
+    setItems((cur) => (before === null ? r.items : [...(cur ?? []), ...r.items]));
+    setNext(r.next_before);
+    setState("idle");
+  };
+  useEffect(() => void load(null), [gid]);
+  if (!v) return null;
+  const name = (id: string) => memberName(v, id);
+  let day = "";
+  return (
+    <div class="screen">
+      <Top title="history" backTo={`/g/${gid}/info`} />
+      <main class="scroll" ref={scrollRef}>
+        {items === null && <p class="dim">{state === "offline" ? "history needs a connection the first time." : "fetching history…"}</p>}
+        {items?.map((a) => {
+          const d = new Date(a.created_at);
+          const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+          const head = key !== day;
+          day = key;
+          return (
+            <div key={a.id}>
+              {head && <Rule label={dayLabel(key)} />}
+              <p>
+                <span class="b">{name(a.member_id)}</span> {describe(a, name, v.group.currency)}
+              </p>
+            </div>
+          );
+        })}
+        {items && state === "offline" && <p class="dim">offline: showing what was saved.</p>}
+        {next !== null && (
+          <Btn onClick={() => load(next)} disabled={state === "loading"}>
+            older
+          </Btn>
+        )}
+      </main>
+    </div>
+  );
+}
+
+// ---------- join ----------
+
+export function JoinScreen({ code }: { code?: string }) {
+  const [typed, setTyped] = useState("");
+  const [err, setErr] = useState("");
+  const [preview, setPreview] = useState<InvitePreview | null>(null);
+  const [state, setState] = useState<"idle" | "loading" | "joining">("idle");
+  const [claim, setClaim] = useState<string | null>(null);
+  const normalized = code ? normalizeInvite(code) : null;
+
+  useEffect(() => {
+    setPreview(null);
+    setErr("");
+    if (!code) return;
+    if (!normalized) return setErr("that code doesn't look right: it's 10 letters and numbers.");
+    setState("loading");
+    previewInvite(normalized).then((r) => {
+      setState("idle");
+      if (r.ok) setPreview(r.data);
+      else setErr(r.status === 0 ? "joining needs a connection. try again when you're online." : r.status === 404 ? "no group has that code. it may have been replaced." : r.message);
+    });
+  }, [code]);
+
+  const join = async () => {
+    if (!normalized || !preview) return;
+    setState("joining");
+    const r = await joinInvite(normalized, claim);
+    setState("idle");
+    if (r.ok) {
+      const { syncNow } = await import("../store/sync");
+      await syncNow();
+      navigate(`/g/${r.data.group_id}`, { replace: true });
+    } else setErr(r.message);
+  };
+
+  if (code && preview) {
+    if (preview.already_member) {
+      return (
+        <div class="screen">
+          <Top title="join" backTo="/" />
+          <main class="scroll">
+            <p>you're already in {preview.group.name}.</p>
+            <Btn primary onClick={() => navigate(`/g/${preview.group.id}`, { replace: true })}>
+              open it
+            </Btn>
+          </main>
+        </div>
+      );
+    }
+    return (
+      <div class="screen">
+        <Top title="join" backTo="/" />
+        <main class="scroll">
+          <p>
+            join <span class="b">{preview.group.name}</span> <span class="dim">· {preview.group.member_count} people</span>
+          </p>
+          {preview.unclaimed.length > 0 && (
+            <>
+              <Rule label="are you one of these?" />
+              <p class="dim">pick your name to keep what's already been added for you.</p>
+              <div class="chips" role="radiogroup" aria-label="your name">
+                {preview.unclaimed.map((u) => (
+                  <button type="button" key={u.id} role="radio" aria-checked={claim === u.id} class={`pick${claim === u.id ? " on" : ""}`} onClick={() => setClaim(u.id)}>
+                    {u.name}
+                  </button>
+                ))}
+                <button type="button" role="radio" aria-checked={claim === null} class={`pick${claim === null ? " on" : ""}`} onClick={() => setClaim(null)}>
+                  i'm new
+                </button>
+              </div>
+            </>
+          )}
+          <div class="err" role="alert">
+            {err}
+          </div>
+          <Btn primary onClick={join} disabled={state === "joining"}>
+            {state === "joining" ? "joining…" : "join group"}
+          </Btn>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div class="screen">
+      <Top title="join a group" backTo="/" />
+      <main class="scroll">
+        <p class="dim">type the code from the invite. on iPhone the link may open in safari: the code works here.</p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const n = normalizeInvite(typed);
+            if (!n) return setErr("that code doesn't look right: it's 10 letters and numbers.");
+            navigate(`/join/${n}`);
+          }}
+        >
+          <label class="f" for="code">
+            invite code <span class="dim">(XXXXX-XXXXX)</span>
+          </label>
+          <Field id="code" big value={typed} placeholder="XXXXX-XXXXX" autoCapitalize="characters" autoFocus enterKeyHint="go" maxLength={14} onInput={(e) => setTyped((e.target as HTMLInputElement).value.toUpperCase())} />
+          <div class="err" role="alert">
+            {state === "loading" ? <span class="dim">looking it up…</span> : err}
+          </div>
+          <Btn primary type="submit">
+            look up
+          </Btn>
+        </form>
+      </main>
+    </div>
+  );
+}
+
+// ---------- me ----------
+
+export function MeScreen() {
+  const user = me.value;
+  const [name, setName] = useState(user?.name ?? "");
+  const [upi, setUpi] = useState(user?.upi_id ?? "");
+  const [err, setErr] = useState("");
+  const [confirmOut, setConfirmOut] = useState(false);
+  if (!user) return null;
+  const pending = outboxCount.value;
+  const save = (e: Event) => {
+    e.preventDefault();
+    const n = rules.userName(name);
+    if (!n.ok) return setErr(`name: ${n.error}`);
+    const u = rules.upiId(upi);
+    if (!u.ok) return setErr(u.error);
+    const patch: { name?: string; upi_id?: string | null } = {};
+    if (n.value !== user.name) patch.name = n.value;
+    if (u.value !== user.upi_id) patch.upi_id = u.value;
+    if (Object.keys(patch).length) updateMe(patch);
+    setErr("");
+    say("saved");
+  };
+  const out = async () => {
+    if (pending && !confirmOut) return setConfirmOut(true);
+    await signOut();
+  };
+  const hint = installHint.value;
+  return (
+    <div class="screen">
+      <Top title="you" backTo="/" right={<Status />} />
+      <main class="scroll" ref={scrollRef}>
+        <p class="dim">{user.email}</p>
+        <form onSubmit={save}>
+          <label class="f" for="myname">
+            your name
+          </label>
+          <Field id="myname" value={name} maxLength={80} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+          <label class="f" for="upi">
+            upi id <span class="dim">(so friends can pay you)</span>
+          </label>
+          <Field id="upi" value={upi} placeholder="name@bank" inputMode="email" autoCapitalize="off" onInput={(e) => setUpi((e.target as HTMLInputElement).value)} />
+          <div class="err" role="alert">
+            {err}
+          </div>
+          <Btn primary type="submit">
+            save
+          </Btn>
+        </form>
+        {!standalone && hint && (
+          <>
+            <Rule label="install" />
+            {hint === "android" && canPrompt() ? (
+              <Btn primary onClick={() => promptInstall()}>
+                install app
+              </Btn>
+            ) : (
+              <Btn href="/install">how to install</Btn>
+            )}
+          </>
+        )}
+        <Rule label="account" />
+        {confirmOut && (
+          <p class="neg">
+            {pending} change{pending > 1 ? "s haven't" : " hasn't"} reached the server yet. signing out deletes {pending > 1 ? "them" : "it"} from this device.
+          </p>
+        )}
+        <Btn danger onClick={out}>
+          {confirmOut ? "sign out anyway" : "sign out"}
+        </Btn>
+      </main>
+    </div>
+  );
+}
+
+// ---------- login ----------
+
+export function LoginScreen({ next }: { next: string }) {
+  const [devName, setDevName] = useState("");
+  const error = new URLSearchParams(location.search).get("error");
+  const local = ["localhost", "127.0.0.1"].includes(location.hostname);
+  return (
+    <div class="screen">
+      <main class="scroll" style={{ paddingTop: "calc(var(--safe-top) + 15vh)" }}>
+        <div class="wrap">
+          <Logo />
+          <p>split expenses with friends.</p>
+          <p class="dim">works offline. settles in the fewest payments.</p>
+          {error && (
+            <p class="neg" role="alert">
+              sign-in didn't finish ({error}). try again.
+            </p>
+          )}
+          <div style={{ margin: "24px -8px 0" }}>
+            <Btn primary href={`/api/auth/google?next=${encodeURIComponent(next)}`} external>
+              sign in with google
+            </Btn>
+          </div>
+          {local && (
+            <form
+              style={{ marginTop: "32px" }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                const n = devName.trim() || "dev";
+                location.href = `/api/auth/dev?email=${encodeURIComponent(`${n.toLowerCase()}@dev.local`)}&name=${encodeURIComponent(n)}&next=${encodeURIComponent(next)}`;
+              }}
+            >
+              <Rule label="local dev" />
+              <Field aria-label="dev name" value={devName} placeholder="asha" onInput={(e) => setDevName((e.target as HTMLInputElement).value)} />
+              <Btn type="submit">dev sign in</Btn>
+            </form>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+// ---------- install ----------
+
+export function InstallScreen() {
+  return (
+    <div class="screen">
+      <Top title="install" backTo="/" />
+      <main class="scroll">
+        {standalone ? (
+          <p>already installed. you're using the app.</p>
+        ) : isIos ? (
+          <>
+            <p>add {APP_NAME} to your home screen:</p>
+            <pre class="ascii" aria-hidden="true">{`  ┌───┐\n  │ ↑ │  1. tap share\n  └───┘\n  [ + ]  2. add to home screen\n\n  [ s ]  3. open ${APP_NAME} from there`}</pre>
+            <ol class="sr">
+              <li>tap the share button in safari</li>
+              <li>choose add to home screen</li>
+              <li>open {APP_NAME} from your home screen</li>
+            </ol>
+            <p class="dim">use safari: other iPhone browsers can't install apps. you'll sign in once more inside the app.</p>
+          </>
+        ) : canPrompt() ? (
+          <Btn primary onClick={() => promptInstall()}>
+            install app
+          </Btn>
+        ) : (
+          <p class="dim">open your browser menu and choose "install app" or "add to home screen".</p>
+        )}
+      </main>
+    </div>
+  );
+}
+
+// ---------- conflicts ----------
+
+export function ConflictsScreen() {
+  const list = conflicts.value;
+  return (
+    <div class="screen">
+      <Top title="conflicts" backTo="/" />
+      <main class="scroll" ref={scrollRef}>
+        {list.length === 0 && <Empty art={"  [ok]"}>nothing to sort out.</Empty>}
+        {list.map((c) => {
+          const v = groupView(c.group_id).value;
+          const cur = v?.group.currency ?? "INR";
+          const who = (id: string) => (v ? memberName(v, id) : "someone");
+          const card = (title: string, e: { description: string; amount: number; spent_on: string; shares: { member_id: string; paid: number; owed: number }[] } | null, gone: string) => (
+            <div class="card">
+              <h3>{title}</h3>
+              {e ? (
+                <>
+                  <div class="kv">
+                    <span class="ell">{e.description || "payment"}</span>
+                    <Money v={e.amount} cur={cur} />
+                  </div>
+                  <div class="dim">{dayLabel(e.spent_on)}</div>
+                  {e.shares.map((s) => (
+                    <div class="kv dim" key={s.member_id}>
+                      <span class="ell">{who(s.member_id)}</span>
+                      <span class="num">
+                        {s.paid ? `paid ${formatMoney(s.paid, cur, { symbol: false })} ` : ""}
+                        {s.owed ? `owes ${formatMoney(s.owed, cur, { symbol: false })}` : ""}
+                      </span>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <p class="dim">{gone}</p>
+              )}
+            </div>
+          );
+          return (
+            <section key={c.id} style={{ marginBottom: "24px" }}>
+              <Rule label={v?.group.name ?? "group"} />
+              <p>{c.message}</p>
+              <div class="compare">
+                {card("yours", c.mine, "you deleted it")}
+                {card("theirs (on the server)", c.theirs && c.theirs.deleted_at === null ? c.theirs : null, c.theirs ? "they deleted it" : "it isn't on the server")}
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", margin: "8px -8px 0" }}>
+                <Btn primary onClick={() => resolveConflict(c.id, "mine")}>
+                  keep mine
+                </Btn>
+                <Btn onClick={() => resolveConflict(c.id, "theirs")}>keep theirs</Btn>
+              </div>
+            </section>
+          );
+        })}
+      </main>
+    </div>
+  );
+}
+

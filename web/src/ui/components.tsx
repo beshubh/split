@@ -1,0 +1,258 @@
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { APP_NAME } from "../../../shared/constants";
+import { formatMoney } from "../../../shared/money";
+import { conflicts, formsOpen, net, outboxCount } from "../store/state";
+import { meter } from "./format";
+import { back, link, navigate } from "./router";
+
+type BtnProps = {
+  children: ComponentChildren;
+  href?: string;
+  onClick?: (e: MouseEvent) => void;
+  primary?: boolean;
+  danger?: boolean;
+  bare?: boolean;
+  class?: string;
+  disabled?: boolean;
+  type?: "button" | "submit";
+  label?: string;
+  external?: boolean;
+};
+
+/** "[ label ]". Brackets come from CSS, so screen readers hear only the label. */
+export function Btn(p: BtnProps) {
+  const cls = ["btn", p.primary && "primary", p.danger && "danger", p.bare && "bare", p.class].filter(Boolean).join(" ");
+  if (p.href) {
+    return (
+      <a class={cls} href={p.href} onClick={p.external ? p.onClick : (e) => (p.onClick ? p.onClick(e) : link(e))} aria-label={p.label}>
+        {p.children}
+      </a>
+    );
+  }
+  return (
+    <button type={p.type ?? "button"} class={cls} onClick={p.onClick} disabled={p.disabled} aria-label={p.label}>
+      {p.children}
+    </button>
+  );
+}
+
+/** Money with colour and an explicit sign, so colour is never the only cue. */
+export function Money(p: { v: number; cur: string; sign?: boolean; symbol?: boolean; class?: string }) {
+  const tone = p.sign ? (p.v > 0 ? "pos" : p.v < 0 ? "neg" : "") : "";
+  return (
+    <span class={["num", tone, p.class].filter(Boolean).join(" ")}>
+      {formatMoney(p.v, p.cur, { sign: p.sign ? "always" : "auto", symbol: p.symbol ?? true })}
+    </span>
+  );
+}
+
+/** "── label ──────". The line is decoration; the label is read out. */
+export function Rule(p: { label?: string; class?: string }) {
+  return (
+    <div class={`rule ${p.class ?? ""}`} role={p.label ? "heading" : "separator"} aria-level={p.label ? 2 : undefined}>
+      <span class="lead" aria-hidden="true">
+        ──
+      </span>
+      {p.label && <span>{p.label}</span>}
+    </div>
+  );
+}
+
+export function Meter(p: { v: number; max: number; width?: number }) {
+  const { fill, rest } = meter(p.v, p.max, p.width);
+  return (
+    <span class="meter" aria-hidden="true">
+      [<span class={p.v > 0 ? "fill-pos" : p.v < 0 ? "fill-neg" : ""}>{fill}</span>
+      {rest}]
+    </span>
+  );
+}
+
+const widths = new Map<string, number>();
+// A width measured before the web font loaded belongs to the fallback font.
+document.fonts?.ready.then(() => widths.clear());
+document.fonts?.addEventListener?.("loadingdone", () => widths.clear());
+function charWidth(el: HTMLElement): number {
+  // Built from parts: the "font" shorthand is empty when properties like font-variant-ligatures are set.
+  const cs = getComputedStyle(el);
+  const font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  let w = widths.get(font);
+  if (w === undefined) {
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.font = font;
+    w = ctx.measureText("0").width;
+    widths.set(font, w);
+  }
+  return w;
+}
+
+type FieldProps = {
+  id?: string;
+  value: string;
+  placeholder?: string;
+  maxLength?: number;
+  inputMode?: "decimal" | "numeric" | "text" | "email";
+  enterKeyHint?: "done" | "next" | "go";
+  autoFocus?: boolean;
+  autoCapitalize?: "off" | "characters" | "words";
+  autocomplete?: string;
+  spellcheck?: boolean;
+  onInput?: (e: Event) => void;
+  "aria-label"?: string;
+  "aria-invalid"?: boolean;
+  pre?: string;
+  big?: boolean;
+  inputRef?: (el: HTMLInputElement | null) => void;
+};
+
+/**
+ * A text input with a blinking block cursor while focused, when the caret is at the end
+ * (the font is monospace, so the position is just length × char width). Elsewhere the native caret shows.
+ */
+export function Field({ pre, big, inputRef, ...rest }: FieldProps) {
+  const el = useRef<HTMLInputElement | null>(null);
+  const [x, setX] = useState<number | null>(null);
+  const update = () => {
+    const i = el.current;
+    if (!i || document.activeElement !== i) return setX(null);
+    const len = i.value.length;
+    if (i.selectionStart !== len || i.selectionEnd !== len) return setX(null);
+    const cw = charWidth(i);
+    const pos = i.offsetLeft + len * cw - i.scrollLeft;
+    setX(pos + cw <= i.offsetLeft + i.clientWidth ? pos : null);
+  };
+  useEffect(() => {
+    const h = () => update();
+    document.addEventListener("selectionchange", h);
+    return () => document.removeEventListener("selectionchange", h);
+  }, []);
+  return (
+    <div class={`field${x !== null ? " block" : ""}`}>
+      {pre && (
+        <span class="pre" aria-hidden="true">
+          {pre}
+        </span>
+      )}
+      <input
+        {...rest}
+        class={big ? "big" : undefined}
+        ref={(i) => {
+          el.current = i;
+          inputRef?.(i);
+        }}
+        onFocus={update}
+        onBlur={() => setX(null)}
+        onInput={(e) => {
+          rest.onInput?.(e);
+          requestAnimationFrame(update);
+        }}
+        autocomplete={rest.autocomplete ?? "off"}
+        spellcheck={rest.spellcheck ?? false}
+      />
+      <span class="cursor" style={{ left: `${x ?? 0}px` }} aria-hidden="true" />
+    </div>
+  );
+}
+
+/** Screen header: "< title        [right]". */
+export function Top(p: { title: ComponentChildren; backTo?: string; right?: ComponentChildren; logo?: boolean }) {
+  return (
+    <header class="top">
+      {p.backTo !== undefined && (
+        <Btn bare label="back" onClick={() => back(p.backTo!)}>
+          {"<"}
+        </Btn>
+      )}
+      <h1 class={`ell${p.logo ? " logo" : ""}`}>{p.title}</h1>
+      {p.right}
+    </header>
+  );
+}
+
+/** "● ok" in the corner. Tapping it shows conflicts if there are any. */
+export function Status() {
+  const c = conflicts.value.length;
+  const n = outboxCount.value;
+  const s = net.value;
+  let cls = "";
+  let text = "ok";
+  let dot = "●";
+  if (c) [cls, text] = ["bad", `${c} conflict${c > 1 ? "s" : ""}`];
+  else if (s === "signed-out") [cls, text, dot] = ["bad", "signed out", "○"];
+  else if (s === "offline") [cls, text, dot] = ["off", n ? `offline · ${n} waiting` : "offline", "○"];
+  else if (n) [cls, text] = ["busy", `${n} waiting`];
+  else if (s === "syncing") [cls, text] = ["busy", "syncing"];
+  else if (s === "error") [cls, text] = ["bad", "retrying"];
+  return (
+    <button
+      type="button"
+      class={`status ${cls}`}
+      aria-live="polite"
+      onClick={() => (c ? navigate("/conflicts") : s === "signed-out" ? navigate("/login") : navigate("/me"))}
+    >
+      <span class="dot" aria-hidden="true">
+        {dot}
+      </span>
+      {text}
+    </button>
+  );
+}
+
+/**
+ * A bottom sheet. Closing animates out, then goes back in history, so Android back
+ * and the close button behave the same. Counts as an open form while mounted.
+ */
+export function Sheet(p: { title: string; parent: string; children: ComponentChildren; foot?: ComponentChildren; onClose?: () => void }) {
+  const [closing, setClosing] = useState(false);
+  useLayoutEffect(() => {
+    formsOpen.value++;
+    return () => void formsOpen.value--;
+  }, []);
+  const close = () => {
+    if (closing) return;
+    setClosing(true);
+    p.onClose?.();
+    setTimeout(() => back(p.parent), 130);
+  };
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && close();
+    addEventListener("keydown", k);
+    return () => removeEventListener("keydown", k);
+  });
+  return (
+    <>
+      <div class={`scrim${closing ? " closing" : ""}`} onClick={close} aria-hidden="true" />
+      <section class={`sheet${closing ? " closing" : ""}`} role="dialog" aria-modal="true" aria-label={p.title}>
+        <div class="sheet-head">
+          <Rule label={p.title} />
+          <Btn bare label="close" onClick={close}>
+            x
+          </Btn>
+        </div>
+        <div class="sheet-body">{p.children}</div>
+        {p.foot && <div class="sheet-foot">{p.foot}</div>}
+      </section>
+    </>
+  );
+}
+
+export const LOGO = ["┌─┐┌─┐┬  ┬┌┬┐", "└─┐├─┘│  │ │ ", "└─┘┴  ┴─┘┴ ┴ "].join("\n");
+
+export function Logo() {
+  return (
+    <pre class="ascii acc" aria-label={APP_NAME} role="img">
+      {LOGO}
+    </pre>
+  );
+}
+
+/** A centred ASCII picture with a caption, for empty screens. */
+export function Empty(p: { art: string; children: ComponentChildren }) {
+  return (
+    <div class="empty">
+      <div aria-hidden="true">{p.art}</div>
+      <div>{p.children}</div>
+    </div>
+  );
+}

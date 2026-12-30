@@ -8,21 +8,28 @@
     "preview": "vite build && vite preview",
     "deploy": "vite build && wrangler deploy",
     "types": "wrangler types --env-interface CloudflareBindings --strict-vars=false worker/worker-configuration.d.ts",
-    "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.tests.json",
+    "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.tests.json && tsc -p tsconfig.web.json",
     "test": "vitest run",
     "db:migrate": "wrangler d1 migrations apply split --local",
     "db:migrate:remote": "wrangler d1 migrations apply split --remote"
   },
   "dependencies": {
-    "hono": "^5.0.6"
+    "@preact/signals": "^2.12.0",
+    "hono": "^5.0.6",
+    "idb": "^8.0.4",
+    "preact": "^11.3.0"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.72.4",
     "@cloudflare/vitest-plugin": "^1.13.2",
+    "@playwright/test": "^1.66.1",
+    "@preact/preset-vite": "^2.10.6",
     "fast-check": "^5.0.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2",
+    "workbox-window": "^7.4.1",
     "wrangler": "^4.177.0"
   }
 }
