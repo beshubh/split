@@ -9,14 +9,15 @@ import { addMember, joinInvite, previewInvite, removeMember, rotateInvite, updat
 import { api } from "../store/api";
 import { sessionReady } from "../store/session";
 import { cachedActivity, resolveConflict, signOut, syncNow } from "../store/sync";
-import { conflicts, groups, groupView, me, memberName, members, outboxCount, say } from "../store/state";
+import { appUsers, conflicts, groups, groupView, me, memberName, members, outboxCount, say } from "../store/state";
 import { Band, Btn, Empty, Field, Logo, Money, Pane, Rule, Status, Top } from "./components";
 import { dayLabel } from "./format";
 import { canPrompt, installHint, isIos, promptInstall, standalone } from "./install";
 import { GroupPending, useGroup } from "./loading";
 import { groupHue, monogram } from "./look";
 import { navigate, scrollRef } from "./router";
-import { suggestNames } from "./suggest";
+import { suggest } from "./suggest";
+import { refreshUsers } from "../store/users";
 
 async function copy(text: string, what: string) {
   try {
@@ -37,23 +38,30 @@ export function InfoScreen({ gid }: { gid: string }) {
   const [showCode, setShowCode] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [leave, setLeave] = useState<"blocked" | "confirm" | null>(null);
+  // Who's on the app changes rarely, but fetch it fresh whenever this screen opens.
+  useEffect(() => void refreshUsers(true), []);
   if (!v) return <GroupPending state={state} />;
   const g = v.group;
   const cur = g.currency;
   const link = g.invite_code ? `${location.origin}/join/${g.invite_code}` : "";
-  const addNamed = (name: string) => {
-    const n = rules.memberName(name);
+  /** A name, or (with userId) someone on the app, added with their account. */
+  const addNamed = (name: string, userId: string | null = null) => {
+    const n = rules.memberName(name.slice(0, 40));
     if (!n.ok) return setErr(`name: ${n.error}`);
     if (v.active.length >= 50) return setErr("a group can have at most 50 people");
-    addMember(gid, n.value);
+    addMember(gid, n.value, userId);
     setNewName("");
     setErr("");
   };
+  const typed = newName.trim().toLowerCase();
+  const found = suggest(gid, groups.value, members.value, appUsers.value, me.value?.id ?? null, newName, typed ? { users: 5, names: 4 } : { users: 3, names: 3 });
   const add = (e: Event) => {
     e.preventDefault();
-    addNamed(newName);
+    // Typing someone's exact email adds them as themselves; anything else is a name.
+    const exact = found.users.find((s) => s.kind === "user" && s.email.toLowerCase() === typed);
+    if (exact?.kind === "user") addNamed(exact.name, exact.id);
+    else addNamed(newName);
   };
-  const suggestions = suggestNames(gid, groups.value, members.value, newName, newName.trim() ? 6 : 4);
   return (
     <div class="screen">
       <main class="scroll banded" ref={scrollRef}>
@@ -145,15 +153,49 @@ export function InfoScreen({ gid }: { gid: string }) {
               add someone by name
             </label>
             <div style={{ flex: 1 }}>
-              <Field id="addname" value={newName} maxLength={40} placeholder="+ add someone" enterKeyHint="done" onInput={(e) => setNewName((e.target as HTMLInputElement).value)} />
+              <Field
+                id="addname"
+                value={newName}
+                maxLength={254}
+                placeholder="+ add someone"
+                enterKeyHint="done"
+                autocomplete="off"
+                autoCapitalize="off"
+                spellcheck={false}
+                onInput={(e) => setNewName((e.target as HTMLInputElement).value)}
+              />
             </div>
             <Btn type="submit">add</Btn>
           </form>
-          {suggestions.length > 0 && (
-            <div class="suggest" role="group" aria-label="people from your other groups">
-              {suggestions.map((n) => (
-                <button type="button" class="pick" key={n} aria-label={`add ${n}`} onClick={() => addNamed(n)}>
-                  + {n}
+          {found.users.length > 0 && (
+            <ul class="on-app" aria-label="people on split">
+              {found.users.map(
+                (s) =>
+                  s.kind === "user" && (
+                    <li key={s.id}>
+                      <button type="button" class="person-pick" aria-label={`add ${s.name}, ${s.email}`} onClick={() => addNamed(s.name, s.id)}>
+                        <span class="ini" aria-hidden="true">
+                          {monogram(s.name)}
+                        </span>
+                        <span class="ell">
+                          <span class="nm">{s.name}</span>
+                          <span class="sub">{s.email}</span>
+                        </span>
+                        <span class="plus" aria-hidden="true">
+                          +
+                        </span>
+                      </button>
+                    </li>
+                  ),
+              )}
+            </ul>
+          )}
+          {found.names.length > 0 && (
+            <div class="suggest" role="group" aria-label="names from your other groups, not on split">
+              <span class="k">not on split</span>
+              {found.names.map((s) => (
+                <button type="button" class="pick" key={s.name} aria-label={`add ${s.name}`} onClick={() => addNamed(s.name)}>
+                  + {s.name}
                 </button>
               ))}
             </div>

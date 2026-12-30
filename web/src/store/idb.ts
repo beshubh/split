@@ -2,7 +2,7 @@
  * IndexedDB: the device's copy of everything, plus the outbox. Survives restarts and works offline.
  */
 import { type DBSchema, deleteDB, type IDBPDatabase, type IDBPTransaction, openDB } from "idb";
-import type { Activity, Group, Me, Member } from "../../../shared/api";
+import type { Activity, AppUser, Group, Me, Member } from "../../../shared/api";
 import { APP_NAME } from "../../../shared/constants";
 import type { OutboxEntry } from "./ops";
 import type { Conflict, LocalExpense } from "./state";
@@ -11,6 +11,8 @@ export interface Meta {
   me: Me;
   /** Sync cursor per group the server knows about. */
   cursors: Record<string, number>;
+  /** People on the app, as last fetched. */
+  users: AppUser[];
   [k: `activity:${string}`]: { items: Activity[]; next_before: number | null };
 }
 

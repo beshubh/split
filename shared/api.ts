@@ -67,6 +67,17 @@ export interface AllowedEmail {
 }
 
 /** GET/POST/DELETE /api/admin/allowlist */
+/** Someone who can sign in to the app: offered when adding people to a group. */
+export interface AppUser {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface UsersResponse {
+  users: AppUser[];
+}
+
 export interface Allowlist {
   /** From ADMIN_EMAILS: always allowed, can't be removed. */
   admins: string[];

@@ -40,10 +40,17 @@ export function rotateInvite(gid: string) {
   commit({ groups: [{ ...g, invite_code: "" }] }, { t: "invite.rotate", gid, body: { mutation_id: uuidv7() } });
 }
 
-export function addMember(gid: string, name: string) {
-  const id = uuidv7();
-  const m: Member = { id, group_id: gid, user_id: null, name, upi_id: null, created_at: now(), removed_at: null };
-  commit({ member: [m] }, { t: "member.add", gid, body: { mutation_id: uuidv7(), id, name } });
+/**
+ * Adds a name, or (with userId) someone on the app, linked to their account. If that person was
+ * in the group before, their old row is reused so the server brings it back as it was.
+ */
+export function addMember(gid: string, name: string, userId: string | null = null): string {
+  const old = userId ? (members.value[gid] ?? []).find((m) => m.user_id === userId) : undefined;
+  if (old && old.removed_at === null) return old.id;
+  const id = old?.id ?? uuidv7();
+  const m: Member = { id, group_id: gid, user_id: userId, name, upi_id: old?.upi_id ?? null, created_at: old?.created_at ?? now(), removed_at: null };
+  commit({ member: [m] }, { t: "member.add", gid, body: { mutation_id: uuidv7(), id, name, ...(userId ? { user_id: userId } : {}) } });
+  return id;
 }
 
 export function removeMember(gid: string, mid: string) {

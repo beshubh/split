@@ -14,6 +14,8 @@ export interface Change {
   member?: Member[];
   expenses?: LocalExpense[];
   dropGroups?: string[];
+  /** Member ids to forget: a stand-in id the server replaced with the person's older row. */
+  dropMembers?: string[];
   /**
    * From a sync: never overwrites an expense this device has unsent edits to, or a conflict on.
    * (Checked when applied, so an edit made while the sync was in flight still wins.)
@@ -53,7 +55,7 @@ export function apply(change: Change) {
       for (const id of c.dropGroups ?? []) delete g[id];
       groups.value = g;
     }
-    if (c.members || c.member?.length || c.dropGroups?.length) {
+    if (c.members || c.member?.length || c.dropGroups?.length || c.dropMembers?.length) {
       const m = { ...members.value };
       for (const [gid, list] of Object.entries(c.members ?? {})) {
         const byId = new Map((m[gid] ?? []).map((x) => [x.id, x]));
@@ -66,6 +68,10 @@ export function apply(change: Change) {
         m[x.group_id] = list;
       }
       for (const id of c.dropGroups ?? []) delete m[id];
+      if (c.dropMembers?.length) {
+        const drop = new Set(c.dropMembers);
+        for (const gid of Object.keys(m)) if (m[gid]!.some((x) => drop.has(x.id))) m[gid] = m[gid]!.filter((x) => !drop.has(x.id));
+      }
       members.value = m;
     }
     if (c.expenses?.length || c.dropGroups?.length) {

@@ -3,7 +3,7 @@
  * which are loaded from IndexedDB at start and updated by local writes and sync.
  */
 import { computed, type ReadonlySignal, signal } from "@preact/signals";
-import type { Expense, ExpenseWrite, Group, Me, Member } from "../../../shared/api";
+import type { AppUser, Expense, ExpenseWrite, Group, Me, Member } from "../../../shared/api";
 import { balances } from "../../../shared/balances";
 import { type Payment, simplify } from "../../../shared/simplify";
 
@@ -28,6 +28,8 @@ export type NetState = "idle" | "syncing" | "offline" | "error" | "signed-out";
 
 export const me = signal<Me | null>(null);
 export const groups = signal<Record<string, Group>>({});
+/** People on the app (see users.ts). */
+export const appUsers = signal<AppUser[]>([]);
 export const members = signal<Record<string, Member[]>>({});
 export const expenses = signal<Record<string, LocalExpense[]>>({});
 export const conflicts = signal<Conflict[]>([]);

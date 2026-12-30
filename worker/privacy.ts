@@ -65,7 +65,8 @@ export const PRIVACY_HTML = `<!doctype html>
       <h2>who can see it</h2>
       <ul>
         <li><strong>Other members of your groups</strong> can see your display name, your optional UPI ID (if set), and the expenses, settlements, and history in groups you share with them.</li>
-        <li><strong>App administrators</strong> can see the invite-only email allowlist to manage who has access. Your email address is not shown to other group members.</li>
+        <li><strong>Everyone who can sign in to ${APP_NAME}</strong> can see your display name and email address, so they can find you and add you to a group directly. You can leave any group once you're settled up.</li>
+        <li><strong>App administrators</strong> can see the invite-only email allowlist to manage who has access.</li>
         <li><strong>Infrastructure:</strong> data is stored on Cloudflare (Cloudflare Workers and Cloudflare D1) and locally on your device.</li>
       </ul>
 

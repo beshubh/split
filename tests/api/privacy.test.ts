@@ -14,6 +14,7 @@ describe("privacy page", () => {
       expect(html).toContain("Google account ID, name, and email address");
       expect(html).toContain("not</strong> store your Google profile picture");
       expect(html).toContain("Groups and expenses");
+      expect(html).toContain("can see your display name and email address");
       expect(html).toContain("shubh@funlabs.systems");
     }
   });

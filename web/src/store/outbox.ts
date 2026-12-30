@@ -12,7 +12,7 @@ import { clearPending, rebuildPending } from "./pending";
 import { addExpense } from "./actions";
 import { commit } from "./commit";
 import { persist } from "./persist";
-import { apply } from "./local";
+import { apply, type Change } from "./local";
 import { conflicts, expenses, groups, type LocalExpense, me, net, outboxCount, say } from "./state";
 
 let running = false;
@@ -141,6 +141,7 @@ async function acked(entry: OutboxEntry, data: unknown) {
     return;
   }
   const tx = await rw();
+  let swapped = false;
   if (op.t === "group.create" || op.t === "group.update" || op.t === "invite.rotate") {
     const g = data as Group;
     await persist(tx, { groups: [g] });
@@ -153,14 +154,27 @@ async function acked(entry: OutboxEntry, data: unknown) {
     apply({ groups: [g] });
   } else if (op.t === "member.add") {
     const m = data as Member;
-    await persist(tx, { member: [m] });
-    apply({ member: [m] });
+    const temp = op.body.id;
+    const change: Change = { member: [m] };
+    if (m.id !== temp) {
+      // The server brought back this person's older row: its id replaces the stand-in everywhere.
+      swapped = true;
+      const swap = <T>(x: T): T => JSON.parse(JSON.stringify(x).replaceAll(temp, m.id)) as T;
+      const box = tx.objectStore("outbox");
+      for (const e of await box.getAll()) if (e.seq !== seq && JSON.stringify(e.op).includes(temp)) await box.put(swap(e));
+      change.expenses = (expenses.value[op.gid] ?? []).filter((e) => JSON.stringify(e).includes(temp)).map(swap);
+      change.dropMembers = [temp];
+    }
+    await persist(tx, change);
+    apply(change);
   } else if (op.t === "me.update") {
     me.value = data as Me;
     await tx.objectStore("meta").put(data, "me");
   }
   await tx.objectStore("outbox").delete(seq);
+  const rest = swapped ? await tx.objectStore("outbox").getAll() : null;
   await tx.done;
+  if (rest) rebuildPending(rest.map((e) => e.op));
 }
 
 /** An expense write the server refused: keep this device's version and ask the person. */

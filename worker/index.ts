@@ -1,12 +1,12 @@
 import { Hono, type Context } from "hono";
 import { getCookie } from "hono/cookie";
-import type { Allowlist, ApiErrorBody, Expense, Group, Me } from "../shared/api";
-import { ACTIVITY_PAGE, SESSION_COOKIE } from "../shared/constants";
+import type { Allowlist, ApiErrorBody, Expense, Group, Me, UsersResponse } from "../shared/api";
+import { ACTIVITY_PAGE, LIMITS, SESSION_COOKIE } from "../shared/constants";
 import { isUuid, uuidv7 } from "../shared/id";
 import { normalizeInvite } from "../shared/invite";
 import * as rules from "../shared/rules";
 import { adminEmails, isAdmin } from "./access";
-import { auth } from "./auth";
+import { auth, isLocalHost } from "./auth";
 import { newInviteCode, sha256hex } from "./crypto";
 import * as db from "./db";
 import { ApiError, badRequest, notFound } from "./errors";
@@ -179,6 +179,13 @@ app.patch("/me", async (c) => {
   return c.json({ ...(await db.updateMe(c.env.DB, c.get("user").id, patch)), is_admin: c.get("user").is_admin === true });
 });
 
+// ---------- people on the app ----------
+
+/** The localhost dev login is on, so the accounts it makes count as people on the app. */
+const devOpen = (c: C) => c.env.DEV_AUTH === "1" && isLocalHost(c.req.url);
+
+app.get("/users", async (c) => c.json({ users: await db.appUsers(c.env.DB, adminEmails(c.env), devOpen(c)) } satisfies UsersResponse));
+
 // ---------- groups ----------
 
 app.post("/groups", async (c) => {
@@ -243,6 +250,7 @@ app.post("/groups/:id/members", async (c) => {
   const body = await json(c);
   const mutationId = ok(rules.mutationId(body));
   if (!isUuid(body.id)) throw badRequest("id must be a UUID");
+  if (body.user_id !== undefined && body.user_id !== null) return addAppUser(c, g, body, mutationId);
   const name = ok(rules.memberName(body.name), "name");
   const done = await db.addMember(
     c.env.DB,
@@ -254,6 +262,28 @@ app.post("/groups/:id/members", async (c) => {
   if (!m) throw new ApiError(409, "duplicate_mutation", "that mutation id was already used");
   return c.json(m, done ? 201 : 200);
 });
+
+/** Adding someone who's on the app: linked to their account, or their old row back if they'd left. */
+async function addAppUser(c: C, g: Group, body: Record<string, unknown>, mutationId: string): Promise<Response> {
+  if (!isUuid(body.user_id)) throw badRequest("user_id must be a UUID");
+  const [target] = await db.appUsers(c.env.DB, adminEmails(c.env), devOpen(c), body.user_id);
+  if (!target) throw new ApiError(404, "no_such_user", "that person isn't on split");
+  const name = ok(rules.memberName(target.name.slice(0, 40).trim() || "friend"), "name");
+  const args = { mutationId, userId: c.get("user").id, groupId: g.id, byMemberId: g.my_member_id, memberId: body.id as string, targetUserId: target.id, name, activityId: uuidv7() };
+  const r = await db.addAppUser(c.env.DB, args, Date.now());
+  let id = r?.id;
+  if (!r) {
+    // Refused. A retry of this same add, or someone adding them at the same moment, means
+    // they're in either way; otherwise the group is full (or we're not in it any more).
+    await replayed(c, mutationId);
+    const held = await db.memberByUser(c.env.DB, target.id, g.id);
+    if (held?.removed_at !== null) throw new ApiError(409, "group_full", `a group can have at most ${LIMITS.maxMembers} people`);
+    id = held.id;
+  }
+  const m = await db.memberById(c.env.DB, id!, g.id);
+  if (!m) throw new ApiError(409, "group_full", `a group can have at most ${LIMITS.maxMembers} people`);
+  return c.json(m, r?.changed ? 201 : 200);
+}
 
 app.delete("/groups/:id/members/:mid", async (c) => {
   const g = await visibleGroup(c, c.req.param("id"));

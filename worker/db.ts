@@ -8,7 +8,7 @@
  *   3. Write rows stamped with the new group version.
  *   4. Activity.
  */
-import type { Activity, AllowedEmail, Expense, ExpenseWrite, Group, InvitePreview, Me, Member, Share } from "../shared/api";
+import type { Activity, AllowedEmail, AppUser, Expense, ExpenseWrite, Group, InvitePreview, Me, Member, Share } from "../shared/api";
 import { ACTIVITY_PAGE, LIMITS, SYNC_GROUPS_PER_RESPONSE, SYNC_PAGE } from "../shared/constants";
 
 type DB = D1Database;
@@ -99,6 +99,26 @@ export async function disallowEmail(db: DB, email: string) {
     db.prepare(`DELETE FROM allowed_emails WHERE email = ?1`).bind(email),
     db.prepare(`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE lower(trim(email)) = ?1)`).bind(email),
   ]);
+}
+
+/**
+ * People who can sign in right now: admins, the allowlist, and (only while the localhost dev
+ * login is on) accounts that dev login made. Someone taken off the allowlist drops out.
+ * Newest first, capped. Pass `id` to check one person.
+ */
+export async function appUsers(db: DB, admins: string[], devOpen: boolean, id?: string): Promise<AppUser[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT u.id, u.name, u.email FROM users u
+        WHERE (lower(trim(u.email)) IN (SELECT value FROM json_each(?1))
+               OR lower(trim(u.email)) IN (SELECT email FROM allowed_emails)
+               OR (?2 = 1 AND u.google_sub LIKE 'dev:%'))
+          AND (?3 IS NULL OR u.id = ?3)
+        ORDER BY u.created_at DESC LIMIT 1000`,
+    )
+    .bind(JSON.stringify(admins), devOpen ? 1 : 0, id ?? null)
+    .run<AppUser>();
+  return results;
 }
 
 /** Updates the profile and bumps every group they're in, so other members see it on next sync. */
@@ -210,6 +230,45 @@ export async function addMember(
       activityStmt(db, a.activityId, a.groupId, a.byMemberId, "member.add", { member_id: a.memberId, name: a.name }, now),
     ])) !== null
   );
+}
+
+/**
+ * Adds a person who's on the app straight to the group, linked to their account.
+ * If they were in the group before and left, their old member row comes back (their history
+ * stays attached, and the one-row-per-person rule holds). Already in: their row, unchanged.
+ * Returns the member id they hold and whether this call changed anything; null if refused.
+ */
+export async function addAppUser(
+  db: DB,
+  a: { mutationId: string; userId: string; groupId: string; byMemberId: string; memberId: string; targetUserId: string; name: string; activityId: string },
+  now: number,
+): Promise<{ id: string; changed: boolean } | null> {
+  const existing = await memberByUser(db, a.targetUserId, a.groupId);
+  if (existing && existing.removed_at === null) return { id: existing.id, changed: false };
+  const room = `(SELECT count(*) FROM members WHERE group_id = ?4 AND removed_at IS NULL) < ${LIMITS.maxMembers}`;
+  if (existing) {
+    const ok = await guarded(db, [
+      mutationStmt(db, a.mutationId, a.userId, `${IS_MEMBER} AND ${room} AND EXISTS (SELECT 1 FROM members WHERE id = ?5 AND removed_at IS NOT NULL)`, [a.groupId, existing.id], now),
+      bumpStmt(db, a.groupId),
+      db.prepare(`UPDATE members SET removed_at = NULL, name = ?2 WHERE id = ?1`).bind(existing.id, a.name),
+      activityStmt(db, a.activityId, a.groupId, a.byMemberId, "member.add", { member_id: existing.id, name: a.name, rejoin: true }, now),
+    ]);
+    return ok ? { id: existing.id, changed: true } : null;
+  }
+  const ok = await guarded(db, [
+    mutationStmt(db, a.mutationId, a.userId, `${IS_MEMBER} AND ${room}`, [a.groupId], now),
+    bumpStmt(db, a.groupId),
+    db
+      .prepare(`INSERT INTO members (id, group_id, user_id, name, created_at) VALUES (?1, ?2, ?3, ?4, ?5)`)
+      .bind(a.memberId, a.groupId, a.targetUserId, a.name, now),
+    activityStmt(db, a.activityId, a.groupId, a.byMemberId, "member.add", { member_id: a.memberId, name: a.name }, now),
+  ]);
+  return ok ? { id: a.memberId, changed: true } : null;
+}
+
+/** That person's row in the group, if they ever had one (there's at most one). */
+export async function memberByUser(db: DB, userId: string, groupId: string): Promise<{ id: string; removed_at: number | null } | null> {
+  return db.prepare(`SELECT id, removed_at FROM members WHERE group_id = ?1 AND user_id = ?2`).bind(groupId, userId).first();
 }
 
 export async function memberById(db: DB, memberId: string, groupId: string): Promise<Member | null> {

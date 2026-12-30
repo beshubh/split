@@ -2,29 +2,32 @@
  * Start-up: load everything from IndexedDB into signals first (so the app opens instantly,
  * also in airplane mode), then find out who we are if we don't know yet, then start syncing.
  */
-import type { Me, Member } from "../../../shared/api";
+import type { AppUser, Me, Member } from "../../../shared/api";
 import { api } from "./api";
 import { ALL, db, setMeta } from "./idb";
 import { apply } from "./local";
 import { loadConflicts } from "./outbox";
 import { markSessionReady, resetDevice } from "./session";
-import { everSynced, loaded, me, net } from "./state";
+import { appUsers, everSynced, loaded, me, net } from "./state";
 import { startSync } from "./sync";
+import { refreshUsers } from "./users";
 
 export async function boot(groupVisible: () => boolean) {
   try {
     const tx = (await db()).transaction(ALL, "readonly");
-    const [gs, ms, es, storedMe, cursors] = await Promise.all([
+    const [gs, ms, es, storedMe, cursors, users] = await Promise.all([
       tx.objectStore("groups").getAll(),
       tx.objectStore("members").getAll(),
       tx.objectStore("expenses").getAll(),
       tx.objectStore("meta").get("me"),
       tx.objectStore("meta").get("cursors"),
+      tx.objectStore("meta").get("users"),
     ]);
     const byGroup: Record<string, Member[]> = {};
     for (const m of ms) (byGroup[m.group_id] ??= []).push(m);
     apply({ groups: gs, members: byGroup, expenses: es });
     if (storedMe) me.value = storedMe as Me;
+    if (users) appUsers.value = users as AppUser[];
     everSynced.value = cursors !== undefined;
     await loadConflicts();
   } catch (e) {
@@ -55,4 +58,5 @@ export async function boot(groupVisible: () => boolean) {
   }
   markSessionReady();
   startSync(groupVisible);
+  void refreshUsers(true);
 }

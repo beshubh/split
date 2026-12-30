@@ -5,7 +5,8 @@ export type Op =
   | { t: "group.create"; gid: string; body: { mutation_id: string; id: string; member_id: string; name: string; currency: string } }
   | { t: "group.update"; gid: string; body: { mutation_id: string; name?: string; archived?: boolean } }
   | { t: "invite.rotate"; gid: string; body: { mutation_id: string } }
-  | { t: "member.add"; gid: string; body: { mutation_id: string; id: string; name: string } }
+  /** user_id: someone on the app, added to the group directly (their account, not just a name). */
+  | { t: "member.add"; gid: string; body: { mutation_id: string; id: string; name: string; user_id?: string } }
   /** self: I'm leaving the group. */
   | { t: "member.remove"; gid: string; mid: string; self?: boolean; body: { mutation_id: string } }
   | { t: "expense.create"; gid: string; eid: string; body: ExpenseWrite }

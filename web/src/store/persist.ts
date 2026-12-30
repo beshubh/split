@@ -8,6 +8,7 @@ export async function persist(tx: RW, change: Change) {
   for (const g of c.groups ?? []) await tx.objectStore("groups").put(g);
   for (const list of Object.values(c.members ?? {})) for (const m of list) if (!(c.fromServer && memberPending(m))) await tx.objectStore("members").put(m);
   for (const m of c.member ?? []) await tx.objectStore("members").put(m);
+  for (const id of c.dropMembers ?? []) await tx.objectStore("members").delete(id);
   const ex = tx.objectStore("expenses");
   for (const e of c.expenses ?? []) {
     if (c.fromServer && keepLocal(await ex.get(e.id))) continue;

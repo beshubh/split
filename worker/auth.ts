@@ -32,7 +32,7 @@ export function safeNext(v: string | undefined | null): string {
   }
 }
 
-const isLocalHost = (url: string) => {
+export const isLocalHost = (url: string) => {
   const h = new URL(url).hostname;
   return h === "localhost" || h === "127.0.0.1" || h === "[::1]";
 };
