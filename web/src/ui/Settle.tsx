@@ -1,8 +1,8 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { APP_NAME } from "../../../shared/constants";
-import { currencyInfo, minorToDecimal, moneyToInput, parseMoney } from "../../../shared/money";
+import { currencyInfo, formatMoney, minorToDecimal, moneyToInput, parseMoney } from "../../../shared/money";
 import { settle } from "../store/actions";
-import { groupView, memberName, say } from "../store/state";
+import { type GroupView, groupView, memberName, say } from "../store/state";
 import { Btn, Empty, Field, Meter, Money, Rule, Sheet, Top } from "./components";
 import { GroupPending, useGroup } from "./loading";
 import { link, navigate, scrollRef } from "./router";
@@ -43,7 +43,7 @@ export function SettleScreen({ gid }: { gid: string }) {
             <Money v={p.amount} cur={cur} />
           </a>
         ))}
-        <p class="dim">fewest payments that square everyone. tap one to record it.</p>
+        <p class="dim">fewest payments that square everyone. tap one to settle the full amount.</p>
         <Rule label="balances" />
         {v.active
           .slice()
@@ -66,14 +66,41 @@ export function SettleScreen({ gid }: { gid: string }) {
 
 const PENDING_KEY = `${APP_NAME}:upi-pending`;
 
+/** Full settleable amount from `payer` to `payee`: exact simplified payment, or the overlap of their balances. */
+function fullSettleAmount(v: GroupView | null, payer: string, payee: string): number {
+  if (!v || !payer || !payee || payer === payee) return 0;
+  const direct = v.payments.find((p) => p.from === payer && p.to === payee)?.amount;
+  if (direct) return direct;
+  const d = v.bal[payer] ?? 0;
+  const c = v.bal[payee] ?? 0;
+  return d < 0 && c > 0 ? Math.min(-d, c) : 0;
+}
+
 export function PaySheet({ gid, from, to }: { gid: string; from: string; to: string }) {
   const v = groupView(gid).value;
-  const suggested = v?.payments.find((p) => p.from === from && p.to === to)?.amount ?? 0;
-  const [amount, setAmount] = useState(suggested ? moneyToInput(suggested, v?.group.currency) : "");
+  const initPayee = to === "-" ? (v && v.active.filter((m) => m.id !== from).length === 1 ? v.active.find((m) => m.id !== from)!.id : "") : to;
+  const initFull = fullSettleAmount(v, from, initPayee);
   const [payer, setPayer] = useState(from);
-  const [payee, setPayee] = useState(to === "-" ? "" : to);
+  const [payee, setPayee] = useState(initPayee);
+  const [amount, setAmount] = useState(initFull ? moneyToInput(initFull, v?.group.currency) : "");
+  const dirtyRef = useRef(false);
+  const hadGroupRef = useRef(v !== null);
   const [asking, setAsking] = useState(false);
   const [err, setErr] = useState("");
+
+  const full = fullSettleAmount(v, payer, payee);
+
+  // If PaySheet mounted before the group finished syncing (deep link), fill once it arrives.
+  useEffect(() => {
+    if (!v || hadGroupRef.current) return;
+    hadGroupRef.current = true;
+    const nextPayee = payee || (v.active.filter((m) => m.id !== payer).length === 1 ? v.active.find((m) => m.id !== payer)!.id : "");
+    if (nextPayee && nextPayee !== payee) setPayee(nextPayee);
+    if (!dirtyRef.current) {
+      const nextFull = fullSettleAmount(v, payer, nextPayee);
+      if (nextFull) setAmount(moneyToInput(nextFull, v.group.currency));
+    }
+  }, [v, payer, payee]);
 
   // Coming back from the UPI app: ask whether it worked. The browser can't know.
   useEffect(() => {
@@ -146,10 +173,21 @@ export function PaySheet({ gid, from, to }: { gid: string; from: string; to: str
           </label>
           <div class="chips" role="radiogroup" aria-labelledby="who-l">
             {v.active.map((m) => (
-              <button type="button" key={m.id} role="radio" aria-checked={payer === m.id} class={`pick${payer === m.id ? " on" : ""}`} onClick={() => {
+              <button
+                type="button"
+                key={m.id}
+                role="radio"
+                aria-checked={payer === m.id}
+                class={`pick${payer === m.id ? " on" : ""}`}
+                onClick={() => {
+                  const nextPayee = m.id === payee ? "" : payee;
                   setPayer(m.id);
-                  if (m.id === payee) setPayee("");
-                }}>
+                  if (nextPayee !== payee) setPayee(nextPayee);
+                  dirtyRef.current = false;
+                  const nextFull = fullSettleAmount(v, m.id, nextPayee);
+                  setAmount(nextFull ? moneyToInput(nextFull, cur) : "");
+                }}
+              >
                 {memberName(v, m.id)}
               </button>
             ))}
@@ -161,7 +199,19 @@ export function PaySheet({ gid, from, to }: { gid: string; from: string; to: str
             {v.active
               .filter((m) => m.id !== payer)
               .map((m) => (
-                <button type="button" key={m.id} role="radio" aria-checked={payee === m.id} class={`pick${payee === m.id ? " on" : ""}`} onClick={() => setPayee(m.id)}>
+                <button
+                  type="button"
+                  key={m.id}
+                  role="radio"
+                  aria-checked={payee === m.id}
+                  class={`pick${payee === m.id ? " on" : ""}`}
+                  onClick={() => {
+                    setPayee(m.id);
+                    dirtyRef.current = false;
+                    const nextFull = fullSettleAmount(v, payer, m.id);
+                    setAmount(nextFull ? moneyToInput(nextFull, cur) : "");
+                  }}
+                >
                   {memberName(v, m.id)}
                 </button>
               ))}
@@ -169,7 +219,32 @@ export function PaySheet({ gid, from, to }: { gid: string; from: string; to: str
           <label class="f" for="pay-amt">
             amount
           </label>
-          <Field id="pay-amt" big pre={currencyInfo(cur).symbol.trim()} inputMode="decimal" value={amount} onInput={(e) => setAmount((e.target as HTMLInputElement).value)} />
+          <Field
+            id="pay-amt"
+            big
+            pre={currencyInfo(cur).symbol.trim()}
+            inputMode="decimal"
+            value={amount}
+            onInput={(e) => {
+              dirtyRef.current = true;
+              setAmount((e.target as HTMLInputElement).value);
+            }}
+          />
+          {full > 0 && (
+            <div class="chips" style={{ marginTop: "8px" }}>
+              <button
+                type="button"
+                class={`pick${minor === full ? " on" : ""}`}
+                onClick={() => {
+                  dirtyRef.current = false;
+                  setAmount(moneyToInput(full, cur));
+                  setErr("");
+                }}
+              >
+                full {formatMoney(full, cur)}
+              </button>
+            </div>
+          )}
           <div class="err" role="alert">
             {err}
           </div>

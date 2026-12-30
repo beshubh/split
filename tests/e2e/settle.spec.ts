@@ -43,11 +43,20 @@ test("record the suggested payment: everyone is square", async ({ browser }) => 
   expect(await balances(a, gid)).toEqual({ asha: 0, bo: 0 });
 });
 
-test("a custom partial payment", async ({ browser }) => {
+test("a custom partial payment, with full-amount auto-fill and quick-fill chip", async ({ browser }) => {
   const { a, gid } = await owing(browser);
   await a.goto(`/g/${gid}/settle`);
   await btn(a, "record another payment").click();
-  await chip(a, "to-l", "bo").click();
+  // In a 2-person group the other person and full owed amount are pre-filled automatically.
+  await expect(a.locator("#pay-amt")).toHaveValue("300");
+  const fullChip = a.locator(".sheet .pick", { hasText: "full ₹300.00" });
+  await expect(fullChip).toHaveClass(/\bon\b/);
+  // Typing a partial amount deselects the full chip; tapping the chip snaps right back to full.
+  await a.fill("#pay-amt", "100");
+  await expect(fullChip).not.toHaveClass(/\bon\b/);
+  await fullChip.click();
+  await expect(a.locator("#pay-amt")).toHaveValue("300");
+  // Now record a partial payment of 100.
   await a.fill("#pay-amt", "100");
   await btn(a, "record payment").click();
   await expect(a.locator(".hero")).toContainText("200.00");
