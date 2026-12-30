@@ -60,6 +60,7 @@ export async function enqueue(tx: Awaited<ReturnType<typeof rw>>, op: Op) {
 }
 
 let chain: Promise<unknown> = Promise.resolve();
+let inFlight = 0;
 
 /** Resolves once every change made so far is in IndexedDB (and its outbox entry queued). */
 export const settled = () => chain.then(() => undefined);
@@ -67,7 +68,11 @@ export const settled = () => chain.then(() => undefined);
 export function commit(change: Change, op: Op | null, opts: { me?: boolean } = {}) {
   apply(change);
   if (memoryOnly.on) return chain;
-  if (op) markPending(op);
+  if (op) {
+    markPending(op);
+    inFlight++;
+    if (outboxCount.value < inFlight) outboxCount.value = inFlight;
+  }
   // Transactions are chained so writes land in the order the person made them.
   chain = chain
     .then(async () => {
@@ -75,11 +80,14 @@ export function commit(change: Change, op: Op | null, opts: { me?: boolean } = {
       await persist(tx, change);
       if (op) await enqueue(tx, op);
       if (opts.me && me.value) await tx.objectStore("meta").put(me.value, "me");
-      outboxCount.value = await tx.objectStore("outbox").count();
+      const n = await tx.objectStore("outbox").count();
       await tx.done;
+      if (op) inFlight = Math.max(0, inFlight - 1);
+      outboxCount.value = Math.max(n, inFlight);
     })
     .then(kick)
     .catch((e: unknown) => {
+      if (op) inFlight = Math.max(0, inFlight - 1);
       console.error(e);
       say("couldn't save on this device. is storage full?", 6000);
     });

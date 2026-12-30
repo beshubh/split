@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import type { Activity, SyncResponse } from "../../shared/api";
-import { addExpense, apiFrom, btn, inviteCode, join, newGroup, signIn, waitIdle } from "./helpers";
+import { active, addExpense, apiFrom, btn, inviteCode, join, newGroup, signIn, waitIdle } from "./helpers";
 
 test("two people in one group see each other's changes within 20 s", async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
@@ -73,8 +73,8 @@ test("offline: add 3, edit one, kill the app, reconnect: each syncs exactly once
   await page.locator(".entry", { hasText: "oops" }).click();
   await btn(page, "delete").click();
   await btn(page, "really delete?").click();
-  await expect(page.locator(".status")).toHaveText(/offline · 3$/);
-  await expect(page.locator(".status")).toHaveAttribute("aria-label", "offline, 3 changes waiting to sync");
+  await expect(active(page).locator(".status")).toHaveText(/offline · 3$/);
+  await expect(active(page).locator(".status")).toHaveAttribute("aria-label", "offline, 3 changes waiting to sync");
   await expect(page.locator(".entry.pending")).toHaveCount(3);
 
   // Kill the app: close the page, then reconnect and open it again.
@@ -128,14 +128,14 @@ test("two people editing one expense get a conflict choice, and nothing is lost"
   await waitIdle(a);
 
   await bctx.setOffline(false);
-  await expect(b.locator(".status")).toHaveText(/1 conflict/, { timeout: 20_000 });
+  await expect(active(b).locator(".status")).toHaveText(/1 conflict/, { timeout: 20_000 });
   // Bo's version is still on his screen while he decides.
   await expect(b.locator(".entry", { hasText: "hotel (bo)" })).toBeVisible();
-  await b.locator(".status").click();
+  await active(b).locator(".status").click();
   await expect(b.locator(".card", { hasText: "hotel (bo)" })).toBeVisible();
   await expect(b.locator(".card", { hasText: "hotel (asha)" })).toBeVisible();
   await btn(b, "keep mine").click();
-  await expect(b.locator(".status")).toHaveText(/ok/, { timeout: 20_000 });
+  await expect(active(b).locator(".status")).toHaveText(/ok/, { timeout: 20_000 });
 
   await expect(a.locator(".entry", { hasText: "hotel (bo)" })).toBeVisible({ timeout: 21_000 });
   // Asha's edit isn't lost either: it's in the history.
@@ -162,7 +162,7 @@ test("a sync during unsent profile and member changes doesn't undo them", async 
   });
   await page.getByRole("button", { name: "remove rahul" }).click();
   await page.getByRole("button", { name: "remove rahul" }).click();
-  await page.locator(".status").click();
+  await active(page).locator(".status").click();
   await expect(page).toHaveURL(/\/me$/);
   await page.fill("#upi", "asha@okaxis");
   await btn(page, "save").click();
@@ -188,7 +188,7 @@ test("a sync during unsent profile and member changes doesn't undo them", async 
   await page.goBack();
   await expect(page.locator(".kv", { hasText: "you (" })).toBeVisible();
   await expect(page.locator(".kv", { hasText: "rahul" })).toHaveCount(0, { timeout: 1000 });
-  await page.locator(".status").click();
+  await active(page).locator(".status").click();
   await expect(page.locator("#myname")).toBeVisible();
   await expect(page.locator("#upi")).toHaveValue("asha@okaxis", { timeout: 1000 });
 
@@ -219,7 +219,7 @@ test("an edit whose create was refused parks instead of blocking the queue", asy
   await page.locator(".entry", { hasText: "milk" }).click();
   await page.fill("#amt", "120");
   await btn(page, "save").click();
-  await expect(page.locator(".status")).toHaveText(/1 conflict/, { timeout: 15_000 });
+  await expect(active(page).locator(".status")).toHaveText(/1 conflict/, { timeout: 15_000 });
 
   // The queue keeps moving.
   await addExpense(page, "50", "tea");

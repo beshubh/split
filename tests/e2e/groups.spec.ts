@@ -1,6 +1,6 @@
 /** Groups and people: create, rename, archive, leave, invite codes, add/remove/rejoin. */
 import { expect, test } from "./fixtures";
-import { addExpense, btn, groupWith, inviteCode, join, newGroup, serverGroup, signIn, startExpense, waitIdle } from "./helpers";
+import { active, addExpense, btn, groupWith, inviteCode, join, newGroup, serverGroup, signIn, startExpense, waitIdle } from "./helpers";
 
 test("create a group in another currency", async ({ page }) => {
   await signIn(page, "asha");
@@ -10,7 +10,7 @@ test("create a group in another currency", async ({ page }) => {
   await btn(page, "create").click();
   await page.waitForURL(/\/g\/[0-9a-f-]{36}$/);
   const gid = page.url().split("/g/")[1]!;
-  await expect(page.locator(".top h1")).toHaveText("nyc");
+  await expect(active(page).locator(".top h1")).toHaveText("nyc");
   await addExpense(page, "12.5", "bagels");
   await expect(page.locator(".entry", { hasText: "bagels" })).toContainText("$12.50");
   await waitIdle(page);
@@ -40,7 +40,7 @@ test("rename a group: everyone sees the new name", async ({ browser }) => {
   await a.reload();
   await expect(name).toContainText("goa 2027");
   // Bo's open group screen picks it up within a poll.
-  await expect(b.locator(".top h1")).toHaveText("goa 2027", { timeout: 25_000 });
+  await expect(active(b).locator(".top h1")).toHaveText("goa 2027", { timeout: 25_000 });
 });
 
 test("archive and unarchive a group", async ({ page }) => {
@@ -56,7 +56,7 @@ test("archive and unarchive a group", async ({ page }) => {
   await expect(page.locator(".row", { hasText: "old trip" })).toBeVisible();
   expect((await serverGroup(page, gid))?.group.archived_at).not.toBeNull();
   await page.locator(".row", { hasText: "old trip" }).click();
-  await expect(page.locator("main")).toContainText("archived");
+  await expect(active(page).locator("main")).toContainText("archived");
   await page.goto(`/g/${gid}/info`);
   await btn(page, "unarchive").click();
   await waitIdle(page);
@@ -171,5 +171,5 @@ test("new invite code: shown at once, old one dead, new one works", async ({ bro
   await b.goto(`/join/${old}`);
   await expect(b.locator(".err")).toContainText("no group has that code");
   await join(b, fresh);
-  await expect(b.locator(".top h1")).toHaveText("trip");
+  await expect(active(b).locator(".top h1")).toHaveText("trip");
 });

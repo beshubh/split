@@ -2,11 +2,48 @@ import { loaded, me, toast } from "../store/state";
 import { ExpenseSheet } from "./ExpenseSheet";
 import { GroupScreen, Missing } from "./Group";
 import { Home, NewGroupSheet } from "./Home";
-import { Fragment } from "preact";
-import { path, route, screenKey } from "./router";
+import { anim, path, route, type Route, screenKey, stack } from "./router";
 import { ActivityScreen, AdminScreen, ConflictsScreen, InfoScreen, InstallScreen, JoinScreen, LoginScreen, MeScreen } from "./Screens";
 import { PaySheet, SettleScreen } from "./Settle";
 import { UpdateBar } from "./update";
+
+function renderScreen(r: Route) {
+  switch (r.s) {
+    case "home":
+      return <Home />;
+    case "group":
+      return <GroupScreen gid={r.gid} />;
+    case "settle":
+      return <SettleScreen gid={r.gid} />;
+    case "info":
+      return <InfoScreen gid={r.gid} />;
+    case "activity":
+      return <ActivityScreen gid={r.gid} />;
+    case "join":
+      return <JoinScreen code={r.code} />;
+    case "me":
+      return <MeScreen />;
+    case "admin":
+      return <AdminScreen />;
+    case "install":
+      return <InstallScreen />;
+    case "conflicts":
+      return <ConflictsScreen />;
+    default:
+      return <Missing />;
+  }
+}
+
+function renderSheet(r: Route) {
+  if (r.s === "home" && r.sheet === "new") return <NewGroupSheet />;
+  if (r.s === "group" && r.sheet) {
+    return <ExpenseSheet key={r.sheet.k === "edit" ? r.sheet.eid : "add"} gid={r.gid} eid={r.sheet.k === "edit" ? r.sheet.eid : null} />;
+  }
+  if (r.s === "settle" && r.pay) {
+    return <PaySheet key={`${r.pay.from}-${r.pay.to}`} gid={r.gid} from={r.pay.from} to={r.pay.to} />;
+  }
+  return null;
+}
 
 export function App() {
   const r = route.value;
@@ -20,50 +57,31 @@ export function App() {
       </>
     );
   }
-  let screen;
-  let sheet = null;
-  switch (r.s) {
-    case "home":
-      screen = <Home />;
-      if (r.sheet === "new") sheet = <NewGroupSheet />;
-      break;
-    case "group":
-      screen = <GroupScreen gid={r.gid} />;
-      if (r.sheet) sheet = <ExpenseSheet key={r.sheet.k === "edit" ? r.sheet.eid : "add"} gid={r.gid} eid={r.sheet.k === "edit" ? r.sheet.eid : null} />;
-      break;
-    case "settle":
-      screen = <SettleScreen gid={r.gid} />;
-      if (r.pay) sheet = <PaySheet key={`${r.pay.from}-${r.pay.to}`} gid={r.gid} from={r.pay.from} to={r.pay.to} />;
-      break;
-    case "info":
-      screen = <InfoScreen gid={r.gid} />;
-      break;
-    case "activity":
-      screen = <ActivityScreen gid={r.gid} />;
-      break;
-    case "join":
-      screen = <JoinScreen key={r.code ?? ""} code={r.code} />;
-      break;
-    case "me":
-      screen = <MeScreen />;
-      break;
-    case "admin":
-      screen = <AdminScreen />;
-      break;
-    case "install":
-      screen = <InstallScreen />;
-      break;
-    case "conflicts":
-      screen = <ConflictsScreen />;
-      break;
-    default:
-      screen = <Missing />;
-  }
+  const activeKey = screenKey(r);
+  const a = anim.value;
+  const sheet = renderSheet(r);
   return (
     <>
       <UpdateBar />
-      {/* Keyed by screen: /g/A -> /g/B mounts a fresh scroll container instead of reusing A's. */}
-      <Fragment key={screenKey(r)}>{screen}</Fragment>
+      <div class="stack">
+        {stack.value.map((entry) => {
+          const isActive = entry.key === activeKey;
+          let cls = "layer";
+          if (isActive) {
+            cls += " active";
+            if (a && a.toKey === entry.key) cls += a.dir === "forward" ? " anim-in-right" : " anim-in-left";
+          } else if (a && a.fromKey === entry.key) {
+            cls += a.dir === "forward" ? " under anim-out-left" : " leaving anim-out-right";
+          } else {
+            cls += " under";
+          }
+          return (
+            <div key={entry.key} data-screen={entry.key} class={cls} inert={!isActive} aria-hidden={!isActive}>
+              {renderScreen(entry.route)}
+            </div>
+          );
+        })}
+      </div>
       {sheet}
       {toast.value && (
         <div class="toast" role="status">

@@ -57,6 +57,7 @@ test("a new version waits for the tap, and never while a form is open", async ({
   const page = await ctx.newPage();
   await signIn(page, "asha");
   const gid = await newGroup(page, "flat");
+  await waitIdle(page);
   await controlled(page);
 
   // Ship a new version: the preview server serves dist/ live. (Chromium fetches the

@@ -1,6 +1,6 @@
 /** You: name and UPI id reach your groups; signing out; the admin page; revocation; privacy; navigation. */
 import { expect, test } from "./fixtures";
-import { addExpense, apiFrom, btn, groupWith, inviteCode, join, newGroup, serverGroup, signIn, startExpense, waitIdle } from "./helpers";
+import { active, addExpense, apiFrom, btn, groupWith, inviteCode, join, newGroup, serverGroup, signIn, startExpense, waitIdle } from "./helpers";
 
 test("a new name and UPI id show up for the rest of the group", async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
@@ -66,10 +66,10 @@ test("sign out with unsynced changes warns first", async ({ browser }) => {
   await ctx.setOffline(true);
   await startExpense(page, "10", "offline thing");
   await btn(page, "save").click();
-  await page.locator(".status").click();
+  await active(page).locator(".status").click();
   await expect(page).toHaveURL(/\/me$/);
   await btn(page, "sign out").click();
-  await expect(page.locator("main")).toContainText("1 change hasn't reached the server yet");
+  await expect(active(page).locator("main")).toContainText("1 change hasn't reached the server yet");
   await expect(btn(page, "sign out anyway")).toBeVisible();
   void gid;
 });
@@ -141,4 +141,47 @@ test("back closes a sheet first, then the screen; deep links open sheets", async
   await expect(page.locator(".top h1")).toHaveText("not found");
   const me = await apiFrom<{ email: string }>(page, "GET", "/me");
   expect(me.email).toContain("asha");
+});
+
+test("going back reveals the mounted home screen with zero remount and exact scroll position", async ({ page }) => {
+  await signIn(page, "asha");
+  // Make enough groups so Home scrolls on a phone viewport.
+  await page.setViewportSize({ width: 390, height: 600 });
+  for (const name of ["g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8"]) {
+    await newGroup(page, name);
+    await btn(page, "<").click();
+    await expect(page).toHaveURL(/\/$/);
+  }
+  await expect(page.locator(".layer")).toHaveCount(1);
+
+  // Scroll Home down and remember the exact DOM node.
+  const scrollBefore = await page.evaluate(() => {
+    const main = document.querySelector<HTMLElement>(".layer.active main.scroll")!;
+    (window as unknown as { __homeMain?: HTMLElement }).__homeMain = main;
+    main.scrollTop = 140;
+    return main.scrollTop;
+  });
+  expect(scrollBefore).toBeGreaterThan(50);
+
+  // Open a group: Home stays mounted underneath, inert and hidden.
+  await active(page).locator(".row", { hasText: "g8" }).click();
+  await expect(page).toHaveURL(/\/g\//);
+  await expect(page.locator('[data-screen="home"].layer.under[inert]')).toHaveCount(1);
+
+  // Add an expense so Home updates reactively in the background, then go back.
+  await addExpense(page, "100", "coffee");
+  await btn(page, "<").click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator(".layer")).toHaveCount(1);
+
+  const after = await page.evaluate(() => {
+    const main = document.querySelector<HTMLElement>(".layer.active main.scroll")!;
+    return {
+      sameNode: main === (window as unknown as { __homeMain?: HTMLElement }).__homeMain,
+      scrollTop: main.scrollTop,
+    };
+  });
+  expect(after.sameNode).toBe(true);
+  expect(after.scrollTop).toBe(scrollBefore);
+  await expect(active(page).locator(".row", { hasText: "g8" })).toContainText("coffee");
 });

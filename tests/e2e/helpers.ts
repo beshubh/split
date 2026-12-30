@@ -9,7 +9,11 @@ export async function signIn(page: Page, name: string) {
   await expect(page.locator(".top h1")).toHaveText("split");
 }
 
-export const btn = (page: Page, text: string) => page.locator(".btn", { hasText: text }).first();
+/** The currently active screen layer (ancestor screens stay mounted underneath as .layer.under). */
+export const active = (page: Page) => page.locator(".layer.active");
+
+export const btn = (page: Page, text: string) =>
+  page.locator(".layer.active .btn, .sheet .btn, #app > .screen .btn", { hasText: text }).first();
 
 /** The join button on an invite: "join goa trip". */
 export const joinBtn = (page: Page) => page.locator(".btn.primary", { hasText: /^join\s/ });
@@ -71,7 +75,7 @@ export async function waitIdle(page: Page) {
       return import(path).then((m: { settled: () => Promise<void> }) => m.settled());
     });
   }
-  await expect(page.locator(".status").first()).toHaveText(/ok/, { timeout: 25_000 });
+  await expect(active(page).locator(".status")).toHaveText(/ok/, { timeout: 25_000 });
 }
 
 export type { BrowserContext };

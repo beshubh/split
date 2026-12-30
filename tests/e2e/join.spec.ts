@@ -1,7 +1,7 @@
 /** Every way into a group: link signed in or out, typed code, pasted URL, already a member, account switches. */
 import type { SyncResponse } from "../../shared/api";
 import { expect, type Page, test } from "./fixtures";
-import { addExpense, apiFrom, btn, inviteCode, joinBtn, newGroup, signIn, waitIdle } from "./helpers";
+import { active, addExpense, apiFrom, btn, inviteCode, joinBtn, newGroup, signIn, waitIdle } from "./helpers";
 
 /** The members the server has for a group, by name: proof the join reached D1. */
 async function serverMembers(page: Page, gid: string): Promise<string[]> {
@@ -22,11 +22,11 @@ async function setup(browser: import("@playwright/test").Browser) {
 /** After joining, the group is really there: on screen, after a reload, and in D1. */
 async function joined(page: Page, gid: string, asName: string) {
   await expect(page).toHaveURL(new RegExp(`/g/${gid}$`));
-  await expect(page.locator(".top h1")).toHaveText("goa trip");
-  await expect(page.locator(".entry", { hasText: "villa" })).toBeVisible();
+  await expect(active(page).locator(".top h1")).toHaveText("goa trip");
+  await expect(active(page).locator(".entry", { hasText: "villa" })).toBeVisible();
   expect(await serverMembers(page, gid)).toContain(asName);
   await page.reload();
-  await expect(page.locator(".top h1")).toHaveText("goa trip");
+  await expect(active(page).locator(".top h1")).toHaveText("goa trip");
 }
 
 test("join from a link while signed in", async ({ browser }) => {

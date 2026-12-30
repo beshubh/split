@@ -1,3 +1,4 @@
+import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
 import type { Activity, Allowlist, InvitePreview } from "../../../shared/api";
 import { APP_NAME } from "../../../shared/constants";
@@ -271,16 +272,27 @@ function describe(a: Activity, name: (id: string) => string, cur: string): strin
   }
 }
 
+const activityCache = new Map<string, { items: Activity[]; next: number | null }>();
+
 export function ActivityScreen({ gid }: { gid: string }) {
   const { v, state: gs } = useGroup(gid);
-  const [items, setItems] = useState<Activity[] | null>(null);
-  const [next, setNext] = useState<number | null>(null);
+  const cachedInit = activityCache.get(gid);
+  const [items, setItems] = useState<Activity[] | null>(cachedInit?.items ?? null);
+  const [next, setNext] = useState<number | null>(cachedInit?.next ?? null);
   const [state, setState] = useState<"idle" | "loading" | "offline">("idle");
   const load = async (before: number | null) => {
     setState("loading");
-    const r = await cachedActivity(gid, before, (cached) => before === null && setItems((cur) => cur ?? cached));
+    const r = await cachedActivity(gid, before, (cached) => {
+      if (before !== null) return;
+      if (!activityCache.has(gid)) activityCache.set(gid, { items: cached, next: null });
+      setItems((cur) => cur ?? cached);
+    });
     if (!r) return setState("offline");
-    setItems((cur) => (before === null ? r.items : [...(cur ?? []), ...r.items]));
+    setItems((cur) => {
+      const merged = before === null ? r.items : [...(cur ?? []), ...r.items];
+      activityCache.set(gid, { items: merged, next: r.next_before });
+      return merged;
+    });
     setNext(r.next_before);
     setState("idle");
   };
@@ -661,12 +673,14 @@ export function AdminScreen() {
   );
 }
 
+const allowlistCache = signal<Allowlist | null>(null);
+
 /**
  * Admins only: who can sign in. Talks to the server directly (it needs a connection):
  * the allowlist isn't part of the offline data.
  */
 function AccessSection() {
-  const [list, setList] = useState<Allowlist | null>(null);
+  const list = allowlistCache.value;
   const [email, setEmail] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -674,7 +688,7 @@ function AccessSection() {
   const failed = (r: { status: number; message: string }) => setErr(r.status === 0 ? "managing access needs a connection." : r.message);
 
   useEffect(() => {
-    void api<Allowlist>("GET", "/admin/allowlist").then((r) => (r.ok ? setList(r.data) : failed(r)));
+    void api<Allowlist>("GET", "/admin/allowlist").then((r) => (r.ok ? (allowlistCache.value = r.data) : failed(r)));
   }, []);
 
   const allow = async (e: Event) => {
@@ -685,7 +699,7 @@ function AccessSection() {
     const r = await api<Allowlist>("POST", "/admin/allowlist", { email: v.value });
     setBusy(false);
     if (!r.ok) return failed(r);
-    setList(r.data);
+    allowlistCache.value = r.data;
     setEmail("");
     setErr("");
     say(`${v.value} can sign in now`);
@@ -698,7 +712,7 @@ function AccessSection() {
     const r = await api<Allowlist>("DELETE", `/admin/allowlist/${encodeURIComponent(address)}`);
     setBusy(false);
     if (!r.ok) return failed(r);
-    setList(r.data);
+    allowlistCache.value = r.data;
     setErr("");
     say(`${address} removed and signed out`);
   };
