@@ -177,7 +177,8 @@ test("new invite code: shown at once, old one dead, new one works", async ({ bro
 test("adding by name suggests names from your other groups", async ({ page }) => {
   // Unique names: the dev database is shared by every run.
   const tag = Date.now().toString(36).slice(-5);
-  const [rahul, meera] = [`rahul${tag}`, `meera${tag}`];
+  // The underscore keeps the tag from running into the name: "meera" + "h…" would contain "rah".
+  const [rahul, meera] = [`rahul_${tag}`, `meera_${tag}`];
   await signIn(page, "asha");
   const flat = await newGroup(page, "flat");
   await page.goto(`/g/${flat}/info`);

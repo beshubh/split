@@ -2,7 +2,7 @@
  * Everything the UI can change. Each action updates local state at once and queues the change.
  * Nothing here waits for the network, except joining by invite, which can't work offline.
  */
-import type { ExpenseWrite, Group, InvitePreview, Member } from "../../../shared/api";
+import type { ExpenseWrite, Group, InvitePreview, MePatch, Member } from "../../../shared/api";
 import { uuidv7 } from "../../../shared/id";
 import { settlementShares } from "../../../shared/splits";
 import { api } from "./api";
@@ -111,12 +111,14 @@ export function settle(gid: string, from: string, to: string, amount: number) {
   });
 }
 
-export function updateMe(patch: { name?: string; upi_id?: string | null }) {
+export function updateMe(patch: MePatch) {
   const user = me.value;
   if (!user) return;
   me.value = { ...user, ...patch };
   const change: Change = { member: [] };
-  for (const g of Object.values(groups.value)) {
+  // Only the name and UPI id show on member rows; the email preference is the person's own.
+  const shown = patch.name !== undefined || patch.upi_id !== undefined;
+  for (const g of shown ? Object.values(groups.value) : []) {
     const m = (members.value[g.id] ?? []).find((x) => x.id === g.my_member_id);
     if (m) change.member!.push({ ...m, ...(patch.name ? { name: patch.name.slice(0, 40) } : {}), ...(patch.upi_id !== undefined ? { upi_id: patch.upi_id } : {}) });
   }

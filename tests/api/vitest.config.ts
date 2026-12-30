@@ -14,6 +14,8 @@ export default defineConfig(async () => {
         miniflare: { bindings: { TEST_MIGRATIONS: migrations, DEV_AUTH: "1", GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "test-secret",
             // Never the real Open Exchange Rates from tests, whatever .dev.vars holds: the dev table.
             OXR_APP_ID: "",
+            // Never real email from tests: no key means no send. Tests that send pass a key and a fake fetch.
+            RESEND_API_KEY: "",
             // Messy on purpose: parsing must trim, lowercase and skip blanks.
             ADMIN_EMAILS: " Root@Admin.Test ,second@admin.test,, " } },
       }),

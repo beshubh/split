@@ -1,4 +1,4 @@
-import type { ExpenseDelete, ExpenseWrite } from "../../../shared/api";
+import type { ExpenseDelete, ExpenseWrite, MePatch } from "../../../shared/api";
 
 /** One queued change for the server. Sent in order, one at a time. */
 export type Op =
@@ -13,7 +13,7 @@ export type Op =
   /** base_version 0 means "whatever the server gave our create": filled in at send time. */
   | { t: "expense.update"; gid: string; eid: string; body: ExpenseWrite & { base_version: number } }
   | { t: "expense.delete"; gid: string; eid: string; body: ExpenseDelete }
-  | { t: "me.update"; body: { name?: string; upi_id?: string | null } };
+  | { t: "me.update"; body: MePatch };
 
 export interface OutboxEntry {
   seq?: number;

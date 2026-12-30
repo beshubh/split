@@ -16,6 +16,18 @@ describe("privacy page", () => {
       expect(html).toContain("Groups and expenses");
       expect(html).toContain("can see your display name and email address");
       expect(html).toContain("shubh@funlabs.systems");
+      // Emails: what's sent, how to stop them, and who delivers them.
+      expect(html).toContain("Email preference");
+      expect(html).toContain("at most once every 15 minutes");
+      expect(html).toContain('<a href="/me">/me</a>');
+      expect(html).toContain("one-click unsubscribe link");
+      expect(html).toContain("<strong>Resend</strong>");
+      expect(html).toContain('<meta name="description" content="Privacy policy for split." />');
+      // Connected (MCP) apps: what's kept, and how it goes away. Google's tokens still never are.
+      expect(html).toContain("Google's OAuth access/refresh tokens, ever");
+      expect(html).toContain("hashed (SHA-256) OAuth access and refresh tokens");
+      expect(html).toContain("until you disconnect the app under connected apps");
+      expect(html).toContain("removed from the allowlist, which disconnects every app");
     }
   });
 });

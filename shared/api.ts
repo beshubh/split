@@ -59,9 +59,14 @@ export interface Me {
   email: string;
   name: string;
   upi_id: string | null;
+  /** Emails about groups and expenses (a 15-minute digest). On unless they turned it off. */
+  email_notifications: boolean;
   /** In ADMIN_EMAILS: may manage who can sign in. */
   is_admin?: boolean;
 }
+
+/** Body of PATCH /api/me: any of these. */
+export type MePatch = Partial<Pick<Me, "name" | "upi_id" | "email_notifications">>;
 
 export interface AllowedEmail {
   email: string;
@@ -153,4 +158,21 @@ export interface Activity {
 
 export interface ApiErrorBody {
   error: { code: string; message: string; current?: Expense | null };
+}
+
+/** What an app connected over OAuth (the MCP server) may do: look, or also change things. */
+export type OAuthScope = "read" | "read_write";
+
+/** An app someone connected to their account: GET /api/oauth/grants. */
+export interface OAuthGrant {
+  id: string;
+  /** Chosen by the app when it registered: not verified. */
+  client_name: string;
+  scope: OAuthScope;
+  created_at: number;
+  last_used_at: number;
+}
+
+export interface OAuthGrantsResponse {
+  grants: OAuthGrant[];
 }

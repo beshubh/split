@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { getCookie } from "hono/cookie";
-import type { Allowlist, ApiErrorBody, Expense, Group, Me, UsersResponse } from "../shared/api";
+import type { Allowlist, ApiErrorBody, Expense, Group, Me, MePatch, OAuthGrantsResponse, UsersResponse } from "../shared/api";
 import { ACTIVITY_PAGE, LIMITS, SESSION_COOKIE } from "../shared/constants";
 import { isUuid, uuidv7 } from "../shared/id";
 import { normalizeInvite } from "../shared/invite";
@@ -9,8 +9,11 @@ import { adminEmails, isAdmin } from "./access";
 import { auth, isLocalHost } from "./auth";
 import { newInviteCode, sha256hex } from "./crypto";
 import * as db from "./db";
+import { flushEmailQueue, sendInvite, unsubscribePage, verifyUnsubscribe } from "./email";
 import { ApiError, badRequest, notFound } from "./errors";
 import { fxRates } from "./fx";
+import { mcp } from "./mcp";
+import { oauth } from "./oauth";
 import { PRIVACY_HTML } from "./privacy";
 
 type AppEnv = { Bindings: CloudflareBindings; Variables: { user: Me } };
@@ -39,6 +42,37 @@ const privacyHeaders = {
 
 root.get("/privacy", (c) => c.html(PRIVACY_HTML, 200, privacyHeaders));
 root.get("/privacy/", (c) => c.html(PRIVACY_HTML, 200, privacyHeaders));
+
+// ---------- unsubscribe: the signed link in every email ----------
+// GET only asks (link scanners and prefetchers follow GETs); POST turns emails off. The POST is
+// also RFC 8058 one-click: mail apps send u and sig in the query, "List-Unsubscribe=One-Click" as the body.
+
+const unsubHeaders = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" };
+
+const signedFor = async (c: C, u: string | undefined, sig: string | undefined): Promise<string | null> =>
+  u && sig && isUuid(u) && (await verifyUnsubscribe(c.env.GOOGLE_CLIENT_SECRET, u, sig)) ? u : null;
+
+root.get("/unsubscribe", async (c) => {
+  const u = c.req.query("u");
+  const sig = c.req.query("sig");
+  if (!(await signedFor(c, u, sig))) return c.html(unsubscribePage("invalid"), 400, unsubHeaders);
+  return c.html(unsubscribePage("confirm", u, sig), 200, unsubHeaders);
+});
+
+root.post("/unsubscribe", async (c) => {
+  let u = c.req.query("u");
+  let sig = c.req.query("sig");
+  const small = Number(c.req.header("Content-Length") ?? 0) <= 4096;
+  if ((!u || !sig) && small && (c.req.header("Content-Type") ?? "").includes("application/x-www-form-urlencoded")) {
+    const form = new URLSearchParams((await c.req.text()).slice(0, 4096));
+    u ||= form.get("u") ?? undefined;
+    sig ||= form.get("sig") ?? undefined;
+  }
+  const userId = await signedFor(c, u, sig);
+  if (!userId) return c.html(unsubscribePage("invalid"), 400, unsubHeaders);
+  await db.unsubscribe(c.env.DB, userId);
+  return c.html(unsubscribePage("done"), 200, unsubHeaders);
+});
 
 const app = new Hono<AppEnv>();
 
@@ -88,7 +122,12 @@ admin.get("/allowlist", async (c) => c.json(await allowlist(c)));
 admin.post("/allowlist", async (c) => {
   const email = ok(rules.email((await json(c)).email), "email");
   if (isAdmin(c.env, email)) throw badRequest("that's an admin: admins can always sign in");
-  await db.allowEmail(c.env.DB, email, rules.normalizeEmail(c.get("user").email), Date.now());
+  const by = c.get("user");
+  const now = Date.now();
+  // Only someone new on the list gets the invite email, sent after the response.
+  if (await db.allowEmail(c.env.DB, email, rules.normalizeEmail(by.email), now)) {
+    c.executionCtx.waitUntil(sendInvite(c.env, email, { name: by.name, email: rules.normalizeEmail(by.email) }, now));
+  }
   return c.json(await allowlist(c));
 });
 
@@ -173,9 +212,13 @@ app.get("/me", (c) => c.json(c.get("user")));
 
 app.patch("/me", async (c) => {
   const body = await json(c);
-  const patch: { name?: string; upi_id?: string | null } = {};
+  const patch: MePatch = {};
   if (body.name !== undefined) patch.name = ok(rules.userName(body.name), "name");
   if (body.upi_id !== undefined) patch.upi_id = ok(rules.upiId(body.upi_id), "upi_id");
+  if (body.email_notifications !== undefined) {
+    if (typeof body.email_notifications !== "boolean") throw badRequest("email_notifications must be true or false");
+    patch.email_notifications = body.email_notifications;
+  }
   if (!Object.keys(patch).length) throw badRequest("nothing to change");
   return c.json({ ...(await db.updateMe(c.env.DB, c.get("user").id, patch)), is_admin: c.get("user").is_admin === true });
 });
@@ -184,6 +227,15 @@ app.patch("/me", async (c) => {
 
 /** The localhost dev login is on, so the accounts it makes count as people on the app. */
 const devOpen = (c: C) => c.env.DEV_AUTH === "1" && isLocalHost(c.req.url);
+
+// ---------- apps connected over OAuth (the MCP server) ----------
+
+app.get("/oauth/grants", async (c) => c.json({ grants: await db.oauthGrants(c.env.DB, c.get("user").id, Date.now()) } satisfies OAuthGrantsResponse));
+
+app.delete("/oauth/grants/:id", async (c) => {
+  if (!(await db.revokeGrant(c.env.DB, c.get("user").id, uuidParam(c.req.param("id"))))) throw notFound("no such connected app");
+  return c.json({ ok: true });
+});
 
 app.get("/users", async (c) => c.json({ users: await db.appUsers(c.env.DB, adminEmails(c.env), devOpen(c)) } satisfies UsersResponse));
 
@@ -449,4 +501,19 @@ app.all("*", () => {
 
 root.route("/api", app);
 
-export default root;
+// OAuth and MCP sit beside /api, not in it: apps call them cross-origin with bearer tokens, and the
+// consent form makes its own Origin and CSRF checks. /api/admin/* is never reachable from them.
+root.route("/", oauth);
+root.route("/mcp", mcp);
+
+/** Every 15 minutes (wrangler.jsonc triggers): send the email digests. */
+async function scheduled(_controller: ScheduledController, env: CloudflareBindings, ctx: ExecutionContext) {
+  ctx.waitUntil(
+    flushEmailQueue(env, Date.now()).then(
+      () => undefined,
+      (e: unknown) => console.error("email: flush failed", e),
+    ),
+  );
+}
+
+export default { fetch: root.fetch, scheduled } satisfies ExportedHandler<CloudflareBindings>;

@@ -7,9 +7,12 @@
  *   2. Bump groups.version.
  *   3. Write rows stamped with the new group version.
  *   4. Activity.
+ *   5. Email notifications for the people it concerns (email_queue), so a rejected or replayed
+ *      mutation never queues one.
  */
-import type { Activity, AllowedEmail, AppUser, Expense, ExpenseWrite, Group, InvitePreview, Me, Member, Share } from "../shared/api";
+import type { Activity, AllowedEmail, AppUser, Expense, ExpenseKind, ExpenseWrite, Group, InvitePreview, Me, MePatch, Member, OAuthGrant, OAuthScope, Share } from "../shared/api";
 import { ACTIVITY_PAGE, LIMITS, SYNC_GROUPS_PER_RESPONSE, SYNC_PAGE } from "../shared/constants";
+import { uuidv7 } from "../shared/id";
 
 type DB = D1Database;
 type Stmt = D1PreparedStatement;
@@ -43,15 +46,23 @@ export async function mutationOwner(db: DB, id: string): Promise<string | null> 
 
 // ---------- users and sessions ----------
 
+interface MeRow extends Omit<Me, "email_notifications" | "is_admin"> {
+  email_notifications: number;
+}
+
+const ME_COLS = `u.id, u.email, u.name, u.upi_id, u.email_notifications`;
+const toMe = (r: MeRow): Me => ({ id: r.id, email: r.email, name: r.name, upi_id: r.upi_id, email_notifications: Boolean(r.email_notifications) });
+
 export async function userBySession(db: DB, tokenHash: string, now: number): Promise<Me | null> {
-  return db
+  const r = await db
     .prepare(
-      `SELECT u.id, u.email, u.name, u.upi_id
+      `SELECT ${ME_COLS}
          FROM sessions s JOIN users u ON u.id = s.user_id
         WHERE s.token_hash = ?1 AND s.expires_at > ?2`,
     )
     .bind(tokenHash, now)
-    .first<Me>();
+    .first<MeRow>();
+  return r && toMe(r);
 }
 
 /** Finds or creates the user for a Google account. Keeps email fresh; keeps a name they chose. */
@@ -89,17 +100,35 @@ export async function allowedEmails(db: DB): Promise<AllowedEmail[]> {
   return results;
 }
 
-export async function allowEmail(db: DB, email: string, addedBy: string, now: number) {
-  await db.prepare(`INSERT INTO allowed_emails (email, added_by, created_at) VALUES (?1, ?2, ?3) ON CONFLICT (email) DO NOTHING`).bind(email, addedBy, now).run();
+/** True when the email is new on the list (false: it was already there). */
+export async function allowEmail(db: DB, email: string, addedBy: string, now: number): Promise<boolean> {
+  const r = await db.prepare(`INSERT INTO allowed_emails (email, added_by, created_at) VALUES (?1, ?2, ?3) ON CONFLICT (email) DO NOTHING`).bind(email, addedBy, now).run();
+  return r.meta.changes > 0;
 }
 
-/** Takes the email off the list and signs that person out everywhere, in one transaction. */
+/**
+ * Takes the email off the list and signs that person out everywhere, in one transaction: sessions,
+ * and every app they connected (OAuth codes not yet exchanged, access and refresh tokens).
+ */
 export async function disallowEmail(db: DB, email: string) {
+  const theirs = `user_id IN (SELECT id FROM users WHERE lower(trim(email)) = ?1)`;
   await db.batch([
     db.prepare(`DELETE FROM allowed_emails WHERE email = ?1`).bind(email),
-    db.prepare(`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE lower(trim(email)) = ?1)`).bind(email),
+    db.prepare(`DELETE FROM sessions WHERE ${theirs}`).bind(email),
+    db.prepare(`DELETE FROM oauth_codes WHERE ${theirs}`).bind(email),
+    db.prepare(`DELETE FROM oauth_tokens WHERE ${theirs}`).bind(email),
   ]);
 }
+
+/**
+ * True for a user who may sign in right now (users u): an admin (JSON array param), on the
+ * allowlist, or (only while the localhost dev login is on) an account that dev login made.
+ * The SQL twin of mayEnter, for queries that check it along the way.
+ */
+const MAY_ENTER = (admins: string, devOpen: string) =>
+  `(lower(trim(u.email)) IN (SELECT value FROM json_each(${admins}))
+    OR lower(trim(u.email)) IN (SELECT email FROM allowed_emails)
+    OR (${devOpen} = 1 AND u.google_sub LIKE 'dev:%'))`;
 
 /**
  * People who can sign in right now: admins, the allowlist, and (only while the localhost dev
@@ -110,9 +139,7 @@ export async function appUsers(db: DB, admins: string[], devOpen: boolean, id?: 
   const { results } = await db
     .prepare(
       `SELECT u.id, u.name, u.email FROM users u
-        WHERE (lower(trim(u.email)) IN (SELECT value FROM json_each(?1))
-               OR lower(trim(u.email)) IN (SELECT email FROM allowed_emails)
-               OR (?2 = 1 AND u.google_sub LIKE 'dev:%'))
+        WHERE ${MAY_ENTER("?1", "?2")}
           AND (?3 IS NULL OR u.id = ?3)
         ORDER BY u.created_at DESC LIMIT 1000`,
     )
@@ -121,8 +148,11 @@ export async function appUsers(db: DB, admins: string[], devOpen: boolean, id?: 
   return results;
 }
 
-/** Updates the profile and bumps every group they're in, so other members see it on next sync. */
-export async function updateMe(db: DB, userId: string, patch: { name?: string; upi_id?: string | null }): Promise<Me> {
+/**
+ * Updates the profile. A new name or UPI id bumps every group they're in, so other members see it
+ * on next sync; the email preference is theirs alone. Turning emails off drops what's queued.
+ */
+export async function updateMe(db: DB, userId: string, patch: MePatch): Promise<Me> {
   const stmts: Stmt[] = [];
   if (patch.name !== undefined) {
     stmts.push(db.prepare(`UPDATE users SET name = ?2 WHERE id = ?1`).bind(userId, patch.name));
@@ -133,14 +163,20 @@ export async function updateMe(db: DB, userId: string, patch: { name?: string; u
     );
   }
   if (patch.upi_id !== undefined) stmts.push(db.prepare(`UPDATE users SET upi_id = ?2 WHERE id = ?1`).bind(userId, patch.upi_id));
-  stmts.push(
-    db
-      .prepare(`UPDATE groups SET version = version + 1 WHERE id IN (SELECT group_id FROM members WHERE user_id = ?1 AND removed_at IS NULL)`)
-      .bind(userId),
-  );
-  stmts.push(db.prepare(`SELECT id, email, name, upi_id FROM users WHERE id = ?1`).bind(userId));
-  const res = await db.batch<Me>(stmts);
-  return res[res.length - 1]!.results[0]!;
+  if (patch.email_notifications !== undefined) {
+    stmts.push(db.prepare(`UPDATE users SET email_notifications = ?2 WHERE id = ?1`).bind(userId, patch.email_notifications ? 1 : 0));
+    if (!patch.email_notifications) stmts.push(clearQueuedStmt(db, userId));
+  }
+  if (patch.name !== undefined || patch.upi_id !== undefined) {
+    stmts.push(
+      db
+        .prepare(`UPDATE groups SET version = version + 1 WHERE id IN (SELECT group_id FROM members WHERE user_id = ?1 AND removed_at IS NULL)`)
+        .bind(userId),
+    );
+  }
+  stmts.push(db.prepare(`SELECT ${ME_COLS} FROM users u WHERE u.id = ?1`).bind(userId));
+  const res = await db.batch<MeRow>(stmts);
+  return toMe(res[res.length - 1]!.results[0]!);
 }
 
 // ---------- groups ----------
@@ -246,14 +282,18 @@ export async function addAppUser(
   const existing = await memberByUser(db, a.targetUserId, a.groupId);
   if (existing && existing.removed_at === null) return { id: existing.id, changed: false };
   const room = `(SELECT count(*) FROM members WHERE group_id = ?4 AND removed_at IS NULL) < ${LIMITS.maxMembers}`;
+  const id = existing?.id ?? a.memberId;
+  // Nobody is emailed about adding themselves (they can't: they'd already be in).
+  const email = a.targetUserId === a.userId ? [] : [memberAddEmailStmt(db, a.targetUserId, a.groupId, a.mutationId, id, a.byMemberId, now)];
   if (existing) {
     const ok = await guarded(db, [
       mutationStmt(db, a.mutationId, a.userId, `${IS_MEMBER} AND ${room} AND EXISTS (SELECT 1 FROM members WHERE id = ?5 AND removed_at IS NOT NULL)`, [a.groupId, existing.id], now),
       bumpStmt(db, a.groupId),
       db.prepare(`UPDATE members SET removed_at = NULL, name = ?2 WHERE id = ?1`).bind(existing.id, a.name),
       activityStmt(db, a.activityId, a.groupId, a.byMemberId, "member.add", { member_id: existing.id, name: a.name, rejoin: true }, now),
+      ...email,
     ]);
-    return ok ? { id: existing.id, changed: true } : null;
+    return ok ? { id, changed: true } : null;
   }
   const ok = await guarded(db, [
     mutationStmt(db, a.mutationId, a.userId, `${IS_MEMBER} AND ${room}`, [a.groupId], now),
@@ -262,8 +302,9 @@ export async function addAppUser(
       .prepare(`INSERT INTO members (id, group_id, user_id, name, created_at) VALUES (?1, ?2, ?3, ?4, ?5)`)
       .bind(a.memberId, a.groupId, a.targetUserId, a.name, now),
     activityStmt(db, a.activityId, a.groupId, a.byMemberId, "member.add", { member_id: a.memberId, name: a.name }, now),
+    ...email,
   ]);
-  return ok ? { id: a.memberId, changed: true } : null;
+  return ok ? { id, changed: true } : null;
 }
 
 /** That person's row in the group, if they ever had one (there's at most one). */
@@ -506,6 +547,7 @@ export async function createExpense(db: DB, userId: string, groupId: string, me:
       .bind(w.id, groupId, w.kind, w.description, w.category, w.amount, w.spent_on, w.split_mode, w.split_input, me, now, ...fxArgs(w)),
     sharesStmt(db, w.id, groupId, w.shares),
     activityStmt(db, activityId, groupId, me, `${w.kind}.create`, { expense_id: w.id, after: summary(w) }, now),
+    expenseEmailStmt(db, userId, groupId, me, w, now),
     expenseStmt(db, w.id),
   ]);
   return res ? toExpense(res[res.length - 1]!.results[0] as ExpenseRow) : null;
@@ -547,6 +589,156 @@ export async function deleteExpense(db: DB, userId: string, me: string, before: 
   return res ? toExpense(res[res.length - 1]!.results[0] as ExpenseRow) : null;
 }
 
+// ---------- email notifications ----------
+
+/** Unsent notifications for one person, dropped. */
+const clearQueuedStmt = (db: DB, userId: string) => db.prepare(`DELETE FROM email_queue WHERE user_id = ?1 AND sent_at IS NULL`).bind(userId);
+
+/** "You were added to the group", for someone on the app who has emails on. */
+const memberAddEmailStmt = (db: DB, targetUserId: string, groupId: string, mutationId: string, memberId: string, byMemberId: string, now: number) =>
+  db
+    .prepare(
+      `INSERT INTO email_queue (id, user_id, group_id, kind, mutation_id, ref_id, payload, created_at)
+       SELECT ?1, u.id, g.id, 'member.add', ?4, ?5, json_object('actor', (SELECT name FROM members WHERE id = ?6), 'group', g.name), ?7
+         FROM users u JOIN groups g ON g.id = ?3
+        WHERE u.id = ?2 AND u.email_notifications = 1`,
+    )
+    .bind(uuidv7(), targetUserId, groupId, mutationId, memberId, byMemberId, now);
+
+/**
+ * A new expense or settlement, for each person on it (paid or owes something) who is on the app,
+ * has emails on, and isn't the one who added it. Each gets a snapshot with their own share.
+ */
+function expenseEmailStmt(db: DB, actorUserId: string, groupId: string, me: string, w: ExpenseWrite, now: number) {
+  const involved = w.shares.filter((s) => s.paid > 0 || s.owed > 0).map((s) => ({ id: uuidv7(), member_id: s.member_id, paid: s.paid, owed: s.owed }));
+  const from = w.kind === "settlement" ? (w.shares.find((s) => s.paid > 0)?.member_id ?? null) : null;
+  const to = w.kind === "settlement" ? (w.shares.find((s) => s.owed > 0)?.member_id ?? null) : null;
+  const thirdParty = w.kind === "settlement" && me !== from && me !== to ? 1 : 0;
+  return db
+    .prepare(
+      `INSERT INTO email_queue (id, user_id, group_id, kind, mutation_id, ref_id, payload, created_at)
+       SELECT r.value ->> 'id', m.user_id, g.id, ?3, ?4, ?5,
+              json_object('actor', (SELECT name FROM members WHERE id = ?6), 'group', g.name, 'currency', g.currency,
+                          'description', ?7, 'amount', ?8, 'paid', r.value ->> 'paid', 'owed', r.value ->> 'owed',
+                          'orig_currency', ?9, 'orig_amount', ?10,
+                          'from', (SELECT name FROM members WHERE id = ?11), 'to', (SELECT name FROM members WHERE id = ?12),
+                          'third_party', ?13),
+              ?14
+         FROM json_each(?1) r
+         JOIN members m ON m.id = r.value ->> 'member_id' AND m.group_id = ?2
+         JOIN users u ON u.id = m.user_id
+         JOIN groups g ON g.id = ?2
+        WHERE m.user_id != ?15 AND u.email_notifications = 1`,
+    )
+    .bind(
+      JSON.stringify(involved),
+      groupId,
+      `${w.kind}.create`,
+      w.mutation_id,
+      w.id,
+      me,
+      w.description,
+      w.amount,
+      w.orig_currency ?? null,
+      w.orig_amount ?? null,
+      from,
+      to,
+      thirdParty,
+      now,
+      actorUserId,
+    );
+}
+
+export interface QueuedEmail {
+  id: string;
+  user_id: string;
+  group_id: string;
+  kind: string;
+  payload: string;
+  created_at: number;
+}
+
+const PENDING = `sent_at IS NULL AND attempts < ?2 AND (claimed_at IS NULL OR claimed_at < ?3)`;
+
+/**
+ * One transaction: prunes old rows; drops what must not be sent any more (emails turned off,
+ * can't sign in now, expense deleted, no longer in the group); then claims what's left for up to
+ * `maxUsers` people, so an overlapping run won't send it too. Returns the claimed rows.
+ */
+export async function claimEmails(
+  db: DB,
+  admins: string[],
+  now: number,
+  o: { maxAttempts: number; claimMs: number; keepMs: number; maxUsers: number },
+): Promise<QueuedEmail[]> {
+  const res = await db.batch<QueuedEmail>([
+    db
+      .prepare(`DELETE FROM email_queue WHERE (sent_at IS NOT NULL AND sent_at < ?1) OR (sent_at IS NULL AND attempts >= ?2 AND created_at < ?1)`)
+      .bind(now - o.keepMs, o.maxAttempts),
+    db
+      .prepare(
+        `DELETE FROM email_queue WHERE sent_at IS NULL AND user_id IN (
+           SELECT id FROM users WHERE email_notifications = 0
+              OR NOT (lower(trim(email)) IN (SELECT value FROM json_each(?1)) OR lower(trim(email)) IN (SELECT email FROM allowed_emails)))`,
+      )
+      .bind(JSON.stringify(admins)),
+    db.prepare(
+      `DELETE FROM email_queue WHERE sent_at IS NULL AND kind != 'member.add'
+          AND ref_id IN (SELECT id FROM expenses WHERE deleted_at IS NOT NULL)`,
+    ),
+    db.prepare(
+      `DELETE FROM email_queue WHERE sent_at IS NULL AND NOT EXISTS (
+         SELECT 1 FROM members m WHERE m.group_id = email_queue.group_id AND m.user_id = email_queue.user_id AND m.removed_at IS NULL)`,
+    ),
+    db
+      .prepare(
+        `UPDATE email_queue SET claimed_at = ?1
+          WHERE ${PENDING} AND user_id IN (
+            SELECT user_id FROM email_queue WHERE ${PENDING} GROUP BY user_id ORDER BY min(created_at) LIMIT ?4)
+          RETURNING id, user_id, group_id, kind, payload, created_at`,
+      )
+      .bind(now, o.maxAttempts, now - o.claimMs, o.maxUsers),
+  ]);
+  return res[res.length - 1]!.results;
+}
+
+export async function emailRecipients(db: DB, userIds: string[]): Promise<{ id: string; email: string; name: string }[]> {
+  const { results } = await db
+    .prepare(`SELECT id, email, name FROM users WHERE id IN (SELECT value FROM json_each(?1))`)
+    .bind(JSON.stringify(userIds))
+    .run<{ id: string; email: string; name: string }>();
+  return results;
+}
+
+export async function markEmailsSent(db: DB, ids: string[], now: number) {
+  await db
+    .prepare(`UPDATE email_queue SET sent_at = ?2, claimed_at = NULL, last_error = NULL WHERE id IN (SELECT value FROM json_each(?1))`)
+    .bind(JSON.stringify(ids), now)
+    .run();
+}
+
+/** Released for the next run to retry, until attempts runs out. */
+export async function markEmailsFailed(db: DB, ids: string[], error: string) {
+  await db
+    .prepare(`UPDATE email_queue SET attempts = attempts + 1, last_error = ?2, claimed_at = NULL WHERE id IN (SELECT value FROM json_each(?1))`)
+    .bind(JSON.stringify(ids), error)
+    .run();
+}
+
+/** Unclaimed, attempts unchanged: picked up by the next run. */
+export async function releaseEmails(db: DB, ids: string[]) {
+  await db.prepare(`UPDATE email_queue SET claimed_at = NULL WHERE id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(ids)).run();
+}
+
+export async function dropEmails(db: DB, ids: string[]) {
+  await db.prepare(`DELETE FROM email_queue WHERE id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(ids)).run();
+}
+
+/** The signed unsubscribe link: emails off, and nothing queued goes out. */
+export async function unsubscribe(db: DB, userId: string) {
+  await db.batch([db.prepare(`UPDATE users SET email_notifications = 0 WHERE id = ?1`).bind(userId), clearQueuedStmt(db, userId)]);
+}
+
 // ---------- exchange rates ----------
 
 export interface FxRow {
@@ -573,13 +765,13 @@ export async function fxStore(db: DB, date: string, ratesJson: string, now: numb
 
 // ---------- activity ----------
 
-export async function activity(db: DB, groupId: string, before: number): Promise<Activity[]> {
+export async function activity(db: DB, groupId: string, before: number, limit: number = ACTIVITY_PAGE): Promise<Activity[]> {
   const { results } = await db
     .prepare(
       `SELECT id, group_id, member_id, action, detail, created_at FROM activity
         WHERE group_id = ?1 AND created_at < ?2 ORDER BY created_at DESC, id DESC LIMIT ?3`,
     )
-    .bind(groupId, before, ACTIVITY_PAGE)
+    .bind(groupId, before, limit)
     .run<Activity>();
   return results;
 }
@@ -642,4 +834,386 @@ export async function sync(db: DB, userId: string, since: Record<string, number>
     return `{"group":${JSON.stringify(g)},"members":${members},"expenses":${page.j},"cursor":${cursor}}`;
   });
   return { groupsJson, gone, more };
+}
+
+// ---------- OAuth for the MCP server (codes and tokens are stored as SHA-256 hashes) ----------
+
+export interface OAuthClient {
+  client_id: string;
+  client_name: string;
+  redirect_uris: string[];
+}
+
+/** A client with no grant and no pending code: nothing is lost if it goes. */
+const IDLE_CLIENT = (alias: string) =>
+  `NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.client_id = ${alias}.client_id)
+   AND NOT EXISTS (SELECT 1 FROM oauth_codes k WHERE k.client_id = ${alias}.client_id)`;
+
+/**
+ * Registers a client. Registration is open, so the same batch prunes idle clients: any not used
+ * since `idleBefore`, and the oldest beyond `maxIdle`, leaving room for this one.
+ */
+export async function registerClient(db: DB, c: OAuthClient, now: number, o: { idleBefore: number; maxIdle: number }) {
+  await db.batch([
+    db.prepare(`DELETE FROM oauth_clients WHERE last_used_at < ?1 AND ${IDLE_CLIENT("oauth_clients")}`).bind(o.idleBefore),
+    db
+      .prepare(
+        `DELETE FROM oauth_clients WHERE client_id IN (
+           SELECT c.client_id FROM oauth_clients c WHERE ${IDLE_CLIENT("c")}
+            ORDER BY c.last_used_at DESC, c.client_id DESC LIMIT -1 OFFSET ?1)`,
+      )
+      .bind(Math.max(0, o.maxIdle - 1)),
+    db
+      .prepare(`INSERT INTO oauth_clients (client_id, client_name, redirect_uris, created_at, last_used_at) VALUES (?1, ?2, ?3, ?4, ?4)`)
+      .bind(c.client_id, c.client_name, JSON.stringify(c.redirect_uris), now),
+  ]);
+}
+
+export async function oauthClient(db: DB, clientId: string): Promise<OAuthClient | null> {
+  const r = await db
+    .prepare(`SELECT client_id, client_name, redirect_uris FROM oauth_clients WHERE client_id = ?1`)
+    .bind(clientId)
+    .first<{ client_id: string; client_name: string; redirect_uris: string }>();
+  if (!r) return null;
+  let uris: unknown;
+  try {
+    uris = JSON.parse(r.redirect_uris);
+  } catch {
+    uris = [];
+  }
+  return { client_id: r.client_id, client_name: r.client_name, redirect_uris: Array.isArray(uris) ? uris.filter((u): u is string => typeof u === "string") : [] };
+}
+
+export interface AuthCode {
+  code_hash: string;
+  client_id: string;
+  user_id: string;
+  redirect_uri: string;
+  code_challenge: string;
+  scope: OAuthScope;
+  resource: string | null;
+  created_at: number;
+  expires_at: number;
+}
+
+/** Stores a fresh code, dropping expired ones, and marks the client used. */
+export async function createAuthCode(db: DB, k: AuthCode) {
+  await db.batch([
+    db.prepare(`DELETE FROM oauth_codes WHERE expires_at <= ?1`).bind(k.created_at),
+    db
+      .prepare(
+        `INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, created_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+      )
+      .bind(k.code_hash, k.client_id, k.user_id, k.redirect_uri, k.code_challenge, k.scope, k.resource, k.created_at, k.expires_at),
+    db.prepare(`UPDATE oauth_clients SET last_used_at = ?2 WHERE client_id = ?1`).bind(k.client_id, k.created_at),
+  ]);
+}
+
+/**
+ * Takes the code out in one statement, so it can be exchanged at most once: a replay, or a second
+ * request racing the first, finds nothing. Checks happen after; a failed check has still used it up.
+ * `allowed`: the user may still sign in.
+ */
+export async function consumeAuthCode(db: DB, codeHash: string, admins: string[], devOpen: boolean): Promise<(AuthCode & { allowed: boolean }) | null> {
+  const r = await db
+    .prepare(
+      `DELETE FROM oauth_codes WHERE code_hash = ?1
+       RETURNING code_hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, created_at, expires_at,
+                 (SELECT count(*) FROM users u WHERE u.id = oauth_codes.user_id AND ${MAY_ENTER("?2", "?3")}) AS allowed`,
+    )
+    .bind(codeHash, JSON.stringify(admins), devOpen ? 1 : 0)
+    .first<AuthCode & { allowed: number }>();
+  return r && { ...r, allowed: r.allowed > 0 };
+}
+
+export interface NewTokens {
+  id: string;
+  client_id: string;
+  user_id: string;
+  access_hash: string;
+  refresh_hash: string;
+  scope: OAuthScope;
+  resource: string | null;
+  now: number;
+  access_expires_at: number;
+  refresh_expires_at: number;
+}
+
+/** A new grant. Drops the user's dead grants, and their least recently used beyond `maxPerUser`. */
+export async function issueTokens(db: DB, t: NewTokens, maxPerUser: number) {
+  await db.batch([
+    db.prepare(`DELETE FROM oauth_tokens WHERE user_id = ?1 AND refresh_expires_at <= ?2`).bind(t.user_id, t.now),
+    db
+      .prepare(
+        `INSERT INTO oauth_tokens (id, client_id, user_id, access_hash, refresh_hash, scope, resource, created_at,
+                                   access_expires_at, refresh_expires_at, last_used_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?8)`,
+      )
+      .bind(t.id, t.client_id, t.user_id, t.access_hash, t.refresh_hash, t.scope, t.resource, t.now, t.access_expires_at, t.refresh_expires_at),
+    db
+      .prepare(
+        `DELETE FROM oauth_tokens WHERE id IN (
+           SELECT id FROM oauth_tokens WHERE user_id = ?1 ORDER BY last_used_at DESC, id DESC LIMIT -1 OFFSET ?2)`,
+      )
+      .bind(t.user_id, maxPerUser),
+    db.prepare(`UPDATE oauth_clients SET last_used_at = ?2 WHERE client_id = ?1`).bind(t.client_id, t.now),
+  ]);
+}
+
+export interface AccessGrant {
+  id: string;
+  client_id: string;
+  scope: OAuthScope;
+  resource: string | null;
+  last_used_at: number;
+  /** The user may still sign in. */
+  allowed: boolean;
+  user: Me;
+}
+
+/** The live grant an access token belongs to, with its user. */
+export async function grantByAccess(db: DB, accessHash: string, now: number, admins: string[], devOpen: boolean): Promise<AccessGrant | null> {
+  const r = await db
+    .prepare(
+      `SELECT t.id AS grant_id, t.client_id, t.scope, t.resource, t.last_used_at, ${ME_COLS}, ${MAY_ENTER("?3", "?4")} AS allowed
+         FROM oauth_tokens t JOIN users u ON u.id = t.user_id
+        WHERE t.access_hash = ?1 AND t.access_expires_at > ?2`,
+    )
+    .bind(accessHash, now, JSON.stringify(admins), devOpen ? 1 : 0)
+    .first<MeRow & { grant_id: string; client_id: string; scope: OAuthScope; resource: string | null; last_used_at: number; allowed: number }>();
+  if (!r) return null;
+  return { id: r.grant_id, client_id: r.client_id, scope: r.scope, resource: r.resource, last_used_at: r.last_used_at, allowed: r.allowed > 0, user: toMe(r) };
+}
+
+/** Marks the grant used, at most once per `staleBefore` window: no write on every call. */
+export async function touchGrant(db: DB, id: string, now: number, staleBefore: number) {
+  await db.prepare(`UPDATE oauth_tokens SET last_used_at = ?2 WHERE id = ?1 AND last_used_at < ?3`).bind(id, now, staleBefore).run();
+}
+
+export interface RefreshGrant {
+  id: string;
+  client_id: string;
+  user_id: string;
+  scope: OAuthScope;
+  resource: string | null;
+  refresh_expires_at: number;
+  allowed: boolean;
+}
+
+export async function grantByRefresh(db: DB, refreshHash: string, admins: string[], devOpen: boolean): Promise<RefreshGrant | null> {
+  const r = await db
+    .prepare(
+      `SELECT t.id, t.client_id, t.user_id, t.scope, t.resource, t.refresh_expires_at, ${MAY_ENTER("?2", "?3")} AS allowed
+         FROM oauth_tokens t JOIN users u ON u.id = t.user_id WHERE t.refresh_hash = ?1`,
+    )
+    .bind(refreshHash, JSON.stringify(admins), devOpen ? 1 : 0)
+    .first<Omit<RefreshGrant, "allowed"> & { allowed: number }>();
+  return r && { ...r, allowed: r.allowed > 0 };
+}
+
+/**
+ * Swaps both tokens of the grant in one compare-and-set on the old refresh hash: of two requests
+ * with the same refresh token, only one gets new tokens, and the old one never works again.
+ * Null if it was already rotated, revoked or expired.
+ */
+export async function rotateTokens(
+  db: DB,
+  a: { oldRefreshHash: string; clientId: string; accessHash: string; refreshHash: string; scope: OAuthScope; now: number; accessExpires: number; refreshExpires: number },
+): Promise<{ id: string; scope: OAuthScope } | null> {
+  const [upd] = await db.batch<{ id: string; scope: OAuthScope }>([
+    db
+      .prepare(
+        `UPDATE oauth_tokens SET access_hash = ?4, refresh_hash = ?5, access_expires_at = ?6, refresh_expires_at = ?7, last_used_at = ?3, scope = ?8
+          WHERE refresh_hash = ?1 AND client_id = ?2 AND refresh_expires_at > ?3
+          RETURNING id, scope`,
+      )
+      .bind(a.oldRefreshHash, a.clientId, a.now, a.accessHash, a.refreshHash, a.accessExpires, a.refreshExpires, a.scope),
+    db.prepare(`UPDATE oauth_clients SET last_used_at = ?2 WHERE client_id = ?1`).bind(a.clientId, a.now),
+  ]);
+  return upd!.results[0] ?? null;
+}
+
+/** RFC 7009: the grant holding this token (access or refresh) is gone. Only the client's own, if it says who it is. */
+export async function revokeToken(db: DB, tokenHash: string, clientId: string | null) {
+  await db
+    .prepare(`DELETE FROM oauth_tokens WHERE (access_hash = ?1 OR refresh_hash = ?1) AND (?2 IS NULL OR client_id = ?2)`)
+    .bind(tokenHash, clientId)
+    .run();
+}
+
+export async function deleteGrant(db: DB, id: string) {
+  await db.prepare(`DELETE FROM oauth_tokens WHERE id = ?1`).bind(id).run();
+}
+
+/** The apps someone has connected and that can still refresh, most recently used first. */
+export async function oauthGrants(db: DB, userId: string, now: number): Promise<OAuthGrant[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT t.id, c.client_name, t.scope, t.created_at, t.last_used_at
+         FROM oauth_tokens t JOIN oauth_clients c ON c.client_id = t.client_id
+        WHERE t.user_id = ?1 AND t.refresh_expires_at > ?2
+        ORDER BY t.last_used_at DESC, t.id DESC`,
+    )
+    .bind(userId, now)
+    .run<OAuthGrant>();
+  return results;
+}
+
+/** Disconnects one of the caller's own grants. False if there's no such grant of theirs. */
+export async function revokeGrant(db: DB, userId: string, id: string): Promise<boolean> {
+  const r = await db.prepare(`DELETE FROM oauth_tokens WHERE id = ?1 AND user_id = ?2`).bind(id, userId).run();
+  return r.meta.changes > 0;
+}
+
+// ---------- reads for the MCP server: aggregated in SQLite, never whole expense tables in JS ----------
+
+export interface MemberRef {
+  id: string;
+  name: string;
+  user_id: string | null;
+  upi_id: string | null;
+  removed_at: number | null;
+}
+
+export interface GroupOverview {
+  id: string;
+  name: string;
+  currency: string;
+  created_at: number;
+  archived_at: number | null;
+  my_member_id: string;
+  /** SUM(paid - owed) over the caller's live shares: positive means they're owed. */
+  my_balance: number;
+  members: MemberRef[];
+}
+
+/** The caller's groups (newest first, archived last), each with their balance and its members. */
+export async function groupsOverview(db: DB, userId: string, includeArchived: boolean): Promise<GroupOverview[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT g.id, g.name, g.currency, g.created_at, g.archived_at, m.id AS my_member_id,
+              (SELECT COALESCE(SUM(s.paid - s.owed), 0) FROM expense_shares s JOIN expenses e ON e.id = s.expense_id
+                WHERE s.member_id = m.id AND e.deleted_at IS NULL) AS my_balance,
+              (SELECT json_group_array(json_object('id', x.id, 'name', x.name, 'user_id', x.user_id, 'upi_id', xu.upi_id, 'removed_at', x.removed_at))
+                 FROM members x LEFT JOIN users xu ON xu.id = x.user_id WHERE x.group_id = g.id) AS members
+         FROM members m JOIN groups g ON g.id = m.group_id
+        WHERE m.user_id = ?1 AND m.removed_at IS NULL AND (?2 = 1 OR g.archived_at IS NULL)
+        ORDER BY g.archived_at IS NOT NULL, g.created_at DESC, g.id`,
+    )
+    .bind(userId, includeArchived ? 1 : 0)
+    .run<Omit<GroupOverview, "members"> & { members: string }>();
+  return results.map((r) => ({ ...r, members: JSON.parse(r.members) as MemberRef[] }));
+}
+
+const MEMBER_REFS = `SELECT m.id, m.name, m.user_id, u.upi_id, m.removed_at FROM members m LEFT JOIN users u ON u.id = m.user_id
+  WHERE m.group_id = ?1 ORDER BY m.created_at, m.id`;
+
+/** Everyone who was ever in the group (former members still appear in its history). */
+export async function groupMembers(db: DB, groupId: string): Promise<MemberRef[]> {
+  const { results } = await db.prepare(MEMBER_REFS).bind(groupId).run<MemberRef>();
+  return results;
+}
+
+/** Members, and each one's net balance: SUM(paid - owed) over live expenses, summed by SQLite. */
+export async function groupLedger(db: DB, groupId: string): Promise<{ members: MemberRef[]; balances: Record<string, number> }> {
+  const [ms, bs] = await db.batch<MemberRef | { member_id: string; balance: number }>([
+    db.prepare(MEMBER_REFS).bind(groupId),
+    db
+      .prepare(
+        `SELECT s.member_id, SUM(s.paid - s.owed) AS balance
+           FROM expenses e JOIN expense_shares s ON s.expense_id = e.id
+          WHERE e.group_id = ?1 AND e.deleted_at IS NULL
+          GROUP BY s.member_id`,
+      )
+      .bind(groupId),
+  ]);
+  const balances: Record<string, number> = {};
+  for (const m of ms!.results as MemberRef[]) balances[m.id] = 0;
+  for (const b of bs!.results as { member_id: string; balance: number }[]) balances[b.member_id] = b.balance;
+  return { members: ms!.results as MemberRef[], balances };
+}
+
+export interface ExpenseFilter {
+  /** Inclusive YYYY-MM-DD bounds on spent_on. */
+  after: string | null;
+  before: string | null;
+  category: string | null;
+  kind: ExpenseKind | null;
+  /** Only entries this member paid or owes something on. */
+  memberId: string | null;
+  /** Case-insensitive substring of the description. */
+  search: string | null;
+  includeDeleted: boolean;
+  limit: number;
+}
+
+/** Newest first by date. Fetches one extra row to tell whether there's more. */
+export async function findExpenses(db: DB, groupId: string, f: ExpenseFilter): Promise<{ items: Expense[]; more: boolean }> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${EXPENSE_COLS} FROM expenses e
+        WHERE e.group_id = ?1
+          AND (?2 = 1 OR e.deleted_at IS NULL)
+          AND (?3 IS NULL OR e.spent_on >= ?3)
+          AND (?4 IS NULL OR e.spent_on <= ?4)
+          AND (?5 IS NULL OR e.category = ?5)
+          AND (?6 IS NULL OR e.kind = ?6)
+          AND (?7 IS NULL OR EXISTS (SELECT 1 FROM expense_shares s WHERE s.expense_id = e.id AND s.member_id = ?7))
+          AND (?8 IS NULL OR instr(lower(e.description), lower(?8)) > 0)
+        ORDER BY e.spent_on DESC, e.created_at DESC, e.id DESC
+        LIMIT ?9`,
+    )
+    .bind(groupId, f.includeDeleted ? 1 : 0, f.after, f.before, f.category, f.kind, f.memberId, f.search, f.limit + 1)
+    .run<ExpenseRow>();
+  return { items: results.slice(0, f.limit).map(toExpense), more: results.length > f.limit };
+}
+
+export type SummaryBy = "category" | "member" | "month";
+
+export interface SpendingRow {
+  /** A category, a member id, or YYYY-MM. */
+  key: string;
+  count: number;
+  /** Expense totals (category, month); for a member, what they owe across those expenses. */
+  total: number;
+  /** Member breakdown only: what they paid. */
+  paid?: number;
+}
+
+export interface SpendingSummary {
+  count: number;
+  total: number;
+  /** The caller's own paid and owed across the same expenses. */
+  my_paid: number;
+  my_owed: number;
+  rows: SpendingRow[];
+}
+
+/** Spending (live expenses only, settlements excluded), aggregated by SQLite. */
+export async function spendingSummary(db: DB, groupId: string, memberId: string, f: { after: string | null; before: string | null; by: SummaryBy }): Promise<SpendingSummary> {
+  const live = `e.group_id = ?1 AND e.deleted_at IS NULL AND e.kind = 'expense' AND (?2 IS NULL OR e.spent_on >= ?2) AND (?3 IS NULL OR e.spent_on <= ?3)`;
+  const breakdown =
+    f.by === "member"
+      ? `SELECT s.member_id AS key, count(*) AS count, SUM(s.owed) AS total, SUM(s.paid) AS paid
+           FROM expenses e JOIN expense_shares s ON s.expense_id = e.id WHERE ${live}
+          GROUP BY s.member_id ORDER BY total DESC, key`
+      : f.by === "month"
+        ? `SELECT substr(e.spent_on, 1, 7) AS key, count(*) AS count, SUM(e.amount) AS total FROM expenses e WHERE ${live}
+            GROUP BY key ORDER BY key`
+        : `SELECT e.category AS key, count(*) AS count, SUM(e.amount) AS total FROM expenses e WHERE ${live}
+            GROUP BY e.category ORDER BY total DESC, key`;
+  const [tot, mine, rows] = await db.batch<{ count: number; total: number } | { paid: number; owed: number } | SpendingRow>([
+    db.prepare(`SELECT count(*) AS count, COALESCE(SUM(e.amount), 0) AS total FROM expenses e WHERE ${live}`).bind(groupId, f.after, f.before),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(s.paid), 0) AS paid, COALESCE(SUM(s.owed), 0) AS owed
+           FROM expenses e JOIN expense_shares s ON s.expense_id = e.id AND s.member_id = ?4 WHERE ${live}`,
+      )
+      .bind(groupId, f.after, f.before, memberId),
+    db.prepare(breakdown).bind(groupId, f.after, f.before),
+  ]);
+  const t = tot!.results[0] as { count: number; total: number };
+  const m = mine!.results[0] as { paid: number; owed: number };
+  return { count: t.count, total: t.total, my_paid: m.paid, my_owed: m.owed, rows: rows!.results as SpendingRow[] };
 }

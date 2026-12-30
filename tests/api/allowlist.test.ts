@@ -2,64 +2,12 @@
  * Invite-only sign-in: admins from ADMIN_EMAILS plus the allowlist, enforced in the Google callback.
  * The test config sets ADMIN_EMAILS to " Root@Admin.Test ,second@admin.test,, ".
  */
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Allowlist, ApiErrorBody, Me, SyncResponse } from "../../shared/api";
-import { client, ORIGIN, user } from "./helpers";
+import { client, google, user } from "./helpers";
 
 const ADMIN = "root@admin.test";
-
-function b64url(s: string) {
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-interface Login {
-  status: number;
-  location: string;
-  /** The session cookie, if one was set. */
-  session: string | null;
-  /** The /login query, if sent there. */
-  query: URLSearchParams | null;
-}
-
-/**
- * The real Google flow through our routes: /auth/google issues state + nonce in its redirect and cookie;
- * Google's token endpoint is stubbed to return an ID token for `email`.
- */
-async function google(email: string, opts: { next?: string; verified?: boolean; sub?: string } = {}): Promise<Login> {
-  const start = await exports.default.fetch(`${ORIGIN}/api/auth/google?next=${encodeURIComponent(opts.next ?? "/")}`, { redirect: "manual" });
-  expect(start.status).toBe(302);
-  const tx = (start.headers.get("set-cookie") ?? "").split(";")[0]!;
-  const auth = new URL(start.headers.get("location")!);
-  expect(auth.searchParams.get("prompt")).toBe("select_account");
-  const claims = {
-    iss: "https://accounts.google.com",
-    aud: "test-client",
-    exp: Math.floor(Date.now() / 1000) + 3600,
-    nonce: auth.searchParams.get("nonce"),
-    sub: opts.sub ?? `google-${email.toLowerCase()}`,
-    email,
-    email_verified: opts.verified ?? true,
-    name: email.split("@")[0],
-  };
-  const idToken = `${b64url('{"alg":"RS256"}')}.${b64url(JSON.stringify(claims))}.sig`;
-  const real = globalThis.fetch;
-  const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (url === "https://oauth2.googleapis.com/token") return Response.json({ id_token: idToken });
-    return real(input, init);
-  });
-  try {
-    const cb = await exports.default.fetch(`${ORIGIN}/api/auth/callback?code=c0de&state=${auth.searchParams.get("state")}`, { headers: { Cookie: tx }, redirect: "manual" });
-    expect(spy).toHaveBeenCalled();
-    const location = cb.headers.get("location") ?? "";
-    const cookies = cb.headers.getSetCookie();
-    const session = cookies.find((c) => c.startsWith("split_sid=") && !/max-age=0/i.test(c))?.split(";")[0] ?? null;
-    return { status: cb.status, location, session, query: location.startsWith("/login?") ? new URLSearchParams(location.slice(7)) : null };
-  } finally {
-    spy.mockRestore();
-  }
-}
 
 async function usersWithEmail(email: string) {
   const r = await env.DB.prepare("SELECT count(*) AS n FROM users WHERE lower(email) = ?1").bind(email.toLowerCase()).first<{ n: number }>();

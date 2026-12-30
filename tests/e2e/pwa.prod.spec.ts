@@ -52,6 +52,27 @@ test("API calls are never answered from the cache", async ({ browser }) => {
   expect(res?.status()).toBe(200);
 });
 
+test("OAuth redirects, discovery and /mcp always reach the Worker, never the app shell", async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await signIn(page, "asha");
+  await controlled(page);
+  const authorize = await page.goto("/oauth/authorize?client_id=nope&redirect_uri=https%3A%2F%2Fapp.example%2Fcb");
+  expect(authorize?.fromServiceWorker()).toBe(false);
+  expect(authorize?.status()).toBe(400);
+  await expect(page.locator("h1")).toHaveText("unknown app");
+  await page.goto("/");
+  await controlled(page);
+  const meta = await page.goto("/.well-known/oauth-authorization-server");
+  expect(meta?.fromServiceWorker()).toBe(false);
+  expect(((await meta!.json()) as { issuer: string }).issuer).toBe(new URL(page.url()).origin);
+  await page.goto("/");
+  await controlled(page);
+  const mcp = await page.goto("/mcp");
+  expect(mcp?.fromServiceWorker()).toBe(false);
+  expect(mcp?.status()).toBe(405);
+});
+
 test("a new version waits for the tap, and never while a form is open", async ({ browser }) => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();

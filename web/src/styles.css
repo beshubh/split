@@ -1528,6 +1528,20 @@ p {
 .actions .end {
   margin-left: auto;
 }
+.sw {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.sw-k {
+  color: var(--dim);
+}
+.sw[aria-checked="true"] .sw-k {
+  color: var(--accent);
+}
 .foot-links {
   margin: 24px 0 0;
   text-align: center;

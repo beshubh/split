@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Share } from "../../../shared/api";
 import { CATEGORIES, type SplitMode } from "../../../shared/constants";
-import { convertMinor, convertSplit, crossRate, impliedRate, rateText } from "../../../shared/fx";
+import { convertMinor, crossRate, impliedRate, rateText } from "../../../shared/fx";
 import { currencyInfo, formatMoney, moneyToInput, parseMoney } from "../../../shared/money";
 import * as rules from "../../../shared/rules";
-import { settlementShares, split, toShares } from "../../../shared/splits";
+import { type SplitInputV1, splitOwed } from "../../../shared/splitform";
+import { settlementShares, toShares } from "../../../shared/splits";
 import { addExpense, deleteExpense, editExpense, type ExpenseDraft, findExpense, today } from "../store/actions";
 import { fxLatest, ratesFor } from "../store/fx";
 import { groupView, type GroupView, memberName } from "../store/state";
@@ -21,23 +22,6 @@ const MODES: [SplitMode, string, string][] = [
   ["percent", "percent", "percent"],
   ["shares", "shares", "shares"],
 ];
-
-interface SplitInputV1 {
-  v: 1;
-  payer: string;
-  mode: SplitMode;
-  /** What was typed per member, as text, to refill the form exactly. */
-  typed: Record<string, string>;
-  included: string[];
-}
-
-/** "33.33" -> 3333 basis points, by string work. */
-export function parsePercent(s: string): number | null {
-  const t = s.trim().replace(/%$/, "");
-  if (!/^\d{1,3}(\.\d{0,2})?$/.test(t)) return null;
-  const [i = "0", f = ""] = t.split(".");
-  return Number(i) * 100 + Number(f.padEnd(2, "0"));
-}
 
 /** A typed exchange rate: a plain positive decimal. */
 function parseRate(s: string): number | null {
@@ -226,22 +210,18 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
       const r = rules.expenseWrite({ ...d, ...DUMMY }, allowed, { needBase: false });
       return r.ok ? ({ d } as const) : ({ err: r.error } as const);
     }
-    let input: Record<string, number> = {};
-    if (mode === "equal") input = Object.fromEntries([...included].filter((id) => allowed.has(id)).map((id) => [id, 1]));
-    else {
-      for (const id of included) {
-        if (!allowed.has(id)) continue;
-        const t = (typed[id] ?? "").trim();
-        if (!t) continue;
-        const n = mode === "exact" ? parseMoney(t, foreign ? ecur : cur) : mode === "percent" ? parsePercent(t) : /^\d{1,4}$/.test(t) ? Number(t) : null;
-        if (n === null) return { err: `can't read "${t}" for ${memberName(v, id)}` } as const;
-        input[id] = n;
-      }
-    }
-    // Exact amounts are typed in the paid currency: they must add up to what was paid, then carry over in proportion.
-    const r = split(foreign && mode === "exact" ? origMinor : minor, mode, input);
+    const r = splitOwed({
+      amount: minor,
+      origAmount: foreign ? origMinor : null,
+      typedCurrency: foreign ? ecur : cur,
+      mode,
+      included,
+      typed,
+      allowed,
+      name: (id) => memberName(v, id),
+    });
     if (!r.ok) return { err: r.error } as const;
-    const owed = foreign && mode === "exact" ? convertSplit(minor, r.owed) : r.owed;
+    const owed = r.owed;
     const splitInput: SplitInputV1 = { v: 1, payer, mode, typed: mode === "equal" ? {} : typed, included: [...included] };
     const shares: Share[] = toShares({ [payer]: minor }, owed);
     const d: ExpenseDraft = {

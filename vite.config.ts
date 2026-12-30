@@ -37,8 +37,9 @@ export default defineConfig({
         // The app shell: everything needed to open with no network.
         globPatterns: ["**/*.{js,css,html,woff2,png,webmanifest}"],
         navigateFallback: "/index.html",
-        // API calls, OAuth redirects, and the server-rendered privacy page always go to the Worker.
-        navigateFallbackDenylist: [/^\/api\//, /^\/privacy\/?$/],
+        // API calls, OAuth redirects (Google's and our own for MCP apps), the MCP endpoint and
+        // discovery, and the server-rendered pages always go to the Worker, never index.html.
+        navigateFallbackDenylist: [/^\/api\//, /^\/privacy\/?$/, /^\/unsubscribe\/?$/, /^\/mcp(?:\/|$)/, /^\/\.well-known\//, /^\/oauth\//],
         cleanupOutdatedCaches: true,
         clientsClaim: false,
         skipWaiting: false,

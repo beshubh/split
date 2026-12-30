@@ -1,8 +1,9 @@
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
-import type { Activity, Allowlist, InvitePreview } from "../../../shared/api";
+import type { Activity, Allowlist, InvitePreview, MePatch, OAuthGrant, OAuthGrantsResponse } from "../../../shared/api";
 import { APP_NAME } from "../../../shared/constants";
 import { formatInvite, normalizeInvite } from "../../../shared/invite";
+import { describeActivity as describe } from "../../../shared/activity";
 import { formatMoney } from "../../../shared/money";
 import * as rules from "../../../shared/rules";
 import { addMember, joinInvite, previewInvite, removeMember, rotateInvite, updateGroup, updateMe } from "../store/actions";
@@ -283,54 +284,6 @@ export function InfoScreen({ gid }: { gid: string }) {
 }
 
 // ---------- activity ----------
-
-function describe(a: Activity, name: (id: string) => string, cur: string): string {
-  type Money = { description?: string; amount?: number; orig_currency?: string; orig_amount?: number };
-  let d: { after?: Money; before?: Money; name?: string; member_id?: string } = {};
-  try {
-    d = JSON.parse(a.detail);
-  } catch {
-    // Keep going with nothing.
-  }
-  const what = d.after ?? d.before;
-  const show = (m: Money) =>
-    m.orig_currency && m.orig_amount ? `${formatMoney(m.orig_amount, m.orig_currency)} (${formatMoney(m.amount!, cur)})` : formatMoney(m.amount!, cur);
-  const money = what?.amount ? ` ${show(what)}` : "";
-  const label = what?.description ? ` "${what.description}"` : "";
-  switch (a.action) {
-    case "expense.create":
-      return `added${label}${money}`;
-    case "expense.update": {
-      const changed = d.before?.amount !== d.after?.amount || d.before?.orig_amount !== d.after?.orig_amount || d.before?.orig_currency !== d.after?.orig_currency;
-      const was = d.before?.amount && d.after?.amount && changed ? ` (was ${show(d.before)})` : "";
-      return `edited${label}${money}${was}`;
-    }
-    case "expense.delete":
-      return `deleted${label}${money}`;
-    case "settlement.create":
-      return `recorded a payment${money}`;
-    case "settlement.update":
-      return `edited a payment${money}`;
-    case "settlement.delete":
-      return `deleted a payment${money}`;
-    case "member.add":
-      return `added ${d.name ?? "someone"}`;
-    case "member.remove":
-      return `removed ${name(d.member_id ?? "")}`;
-    case "member.join":
-      return "joined";
-    case "member.claim":
-      return "joined and claimed their name";
-    case "group.create":
-      return "started the group";
-    case "group.update":
-      return "changed the group";
-    case "invite.rotate":
-      return "made a new invite code";
-    default:
-      return a.action;
-  }
-}
 
 const activityCache = new Map<string, { items: Activity[]; next: number | null }>();
 
@@ -629,13 +582,15 @@ export function MeScreen() {
   const [confirmOut, setConfirmOut] = useState(false);
   if (!user) return null;
   const pending = outboxCount.value;
+  // Older cached profiles predate the setting: on.
+  const emails = user.email_notifications ?? true;
   const save = (e: Event) => {
     e.preventDefault();
     const n = rules.userName(name);
     if (!n.ok) return setErr(`name: ${n.error}`);
     const u = rules.upiId(upi);
     if (!u.ok) return setErr(u.error);
-    const patch: { name?: string; upi_id?: string | null } = {};
+    const patch: MePatch = {};
     if (n.value !== user.name) patch.name = n.value;
     if (u.value !== user.upi_id) patch.upi_id = u.value;
     if (Object.keys(patch).length) updateMe(patch);
@@ -676,6 +631,27 @@ export function MeScreen() {
             </Btn>
           </form>
         </Pane>
+        <Pane title="emails">
+          <button
+            type="button"
+            class="kv sw"
+            role="switch"
+            aria-checked={emails}
+            onClick={() => {
+              updateMe({ email_notifications: !emails });
+              say(emails ? "emails off" : "emails on");
+            }}
+          >
+            <span>
+              <span class="nm">email notifications</span>
+              <span class="sub">when you're added to a group or an expense, at most every 15 min</span>
+            </span>
+            <span class="sw-k" aria-hidden="true">
+              [{emails ? "on" : "off"}]
+            </span>
+          </button>
+        </Pane>
+        <ConnectedApps />
         {!standalone && hint && (
           <Pane title="app">
             {hint === "android" && canPrompt() ? (
@@ -704,6 +680,45 @@ export function MeScreen() {
         </p>
       </main>
     </div>
+  );
+}
+
+/**
+ * Apps connected over OAuth (Claude, ChatGPT…: the MCP server), each disconnectable. Fetched
+ * live: hidden offline, and when there are none.
+ */
+function ConnectedApps() {
+  const [grants, setGrants] = useState<OAuthGrant[]>([]);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const load = () => void api<OAuthGrantsResponse>("GET", "/oauth/grants").then((r) => r.ok && setGrants(r.data.grants));
+  useEffect(load, []);
+  if (!grants.length) return null;
+  const revoke = async (g: OAuthGrant) => {
+    if (confirm !== g.id) return setConfirm(g.id);
+    setConfirm(null);
+    const r = await api("DELETE", `/oauth/grants/${g.id}`);
+    if (!r.ok && r.status !== 404) return say(r.status === 0 ? "disconnecting needs a connection" : r.message);
+    say(`${g.client_name} disconnected`);
+    load();
+  };
+  return (
+    <Pane title="connected apps">
+      {grants.map((g) => (
+        <div class="kv person" key={g.id}>
+          <span>
+            <span class="nm">{g.client_name}</span>
+            <span class="sub">
+              {g.scope === "read" ? "read only" : "read & write"} · used {dayLabel(new Date(g.last_used_at).toISOString().slice(0, 10))}
+            </span>
+          </span>
+          <span class="r">
+            <Btn danger armed={confirm === g.id} label={`disconnect ${g.client_name}`} onClick={() => void revoke(g)}>
+              {confirm === g.id ? "disconnect?" : "disconnect"}
+            </Btn>
+          </span>
+        </div>
+      ))}
+    </Pane>
   );
 }
 

@@ -9,6 +9,8 @@ interface __BaseEnv_CloudflareBindings {
 	GOOGLE_CLIENT_SECRET: string;
 	/** Open Exchange Rates app id: a secret (wrangler secret put OXR_APP_ID). Unset in dev and tests. */
 	OXR_APP_ID?: string;
+	/** Resend API key: a secret (wrangler secret put RESEND_API_KEY). Unset or empty: no email is ever sent. */
+	RESEND_API_KEY?: string;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {

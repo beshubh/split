@@ -14,7 +14,7 @@ export function loadDemo(big: boolean) {
   memoryOnly.on = true;
   markSessionReady();
   const t = Date.UTC(2026, 11, 29);
-  me.value = { id: id(1), email: "you@example.com", name: "you", upi_id: "you@okaxis" };
+  me.value = { id: id(1), email: "you@example.com", name: "you", upi_id: "you@okaxis", email_notifications: true };
   const groups: Group[] = [
     { id: id(100), name: "goa trip", currency: "INR", invite_code: "7KQ2MX9PDA", version: 40, created_by: id(1), created_at: t, archived_at: null, my_member_id: id(201) },
     { id: id(101), name: "flat 402", currency: "INR", invite_code: "3HV8RT2NCE", version: 12, created_by: id(1), created_at: t, archived_at: null, my_member_id: id(211) },

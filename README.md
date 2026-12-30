@@ -77,6 +77,14 @@ npx wrangler secret put OXR_APP_ID      # production
 
 and for local dev, `OXR_APP_ID=...` in `.dev.vars`. Without one, localhost with `DEV_AUTH=1` uses a fixed table (1 EUR = ₹100, 1 JPY = ₹0.55), and the API tests always do. Rates are kept in D1 (table `fx_rates`, migration `0003`): a past day's for good, the latest for 6 hours, so each day costs one upstream request. If the upstream fails, the newest kept rates are served marked stale. Phones keep the latest rates and recent days, so converting works offline. Amounts and shares are always stored in the group's currency; the original currency, amount and rate are kept alongside for display and editing. Anyone can override the rate, or type the total from their card statement.
 
+**Email notifications.** People on the app get an email when someone adds them to a group, or adds an expense or settlement they're on, but never for their own changes. These go out in one digest per person every 15 minutes, from a Cron Trigger (`triggers.crons` in `wrangler.jsonc`). Events queue in `email_queue` (migration `0004`) inside the same guarded D1 batch as the change, so a rejected or replayed mutation never queues one. Right before sending, the Worker drops events for anyone who turned emails off, can't sign in any more, or has left the group, and for expenses since deleted. It sends with [Resend](https://resend.com/)'s HTTP API from `split@funlabs.systems`, which must be a verified sender domain there:
+
+```sh
+npx wrangler secret put RESEND_API_KEY  # production
+```
+
+Without a key (local dev, and always in tests) nothing is ever sent and the queue is left alone. A failed send is retried on the next run, up to 5 attempts; a deterministic `Idempotency-Key` means a retry can't send twice. Every digest has a link to `/me`, where the switch lives, and a one-click unsubscribe link (RFC 8058) signed with a key derived from `GOOGLE_CLIENT_SECRET`. Opening the link only asks; the POST is what turns emails off. Adding someone to the allowlist also sends them a one-time invite email.
+
 After changing bindings, regenerate the `Env` types with `bun run types`.
 
 ## Develop
@@ -115,7 +123,7 @@ The API tests include, for every route, a request from a stranger and from a for
   - joining: by link signed in or out, by typed code or pasted link; already a member on an unsynced device; switching Google accounts without signing out
   - expenses: all four split modes, another payer, dates, edit, delete, history
   - settling up: suggested and custom payments, the UPI round trip, editing and deleting a payment
-  - profile and UPI propagation, sign-out, admin revocation, `/privacy`, back navigation
+  - profile and UPI propagation, the email notifications switch, `/unsubscribe` links, sign-out, admin revocation, `/privacy`, back navigation
 
 Every e2e test also fails on any uncaught error or `console.error` in any page (`tests/e2e/fixtures.ts`).
 
