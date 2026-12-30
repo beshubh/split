@@ -6,8 +6,9 @@ import * as rules from "../../../shared/rules";
 import { settlementShares, split, toShares } from "../../../shared/splits";
 import { addExpense, deleteExpense, editExpense, type ExpenseDraft, findExpense, today } from "../store/actions";
 import { groupView, type GroupView, memberName } from "../store/state";
-import { Btn, Field, Money, Sheet } from "./components";
+import { Btn, Field, Money, Pane, Sheet } from "./components";
 import { dayLabel, guessCategory } from "./format";
+import { groupHue } from "./look";
 import { back } from "./router";
 
 /** [mode, long name for the summary line, short label for the segmented bar]. */
@@ -88,6 +89,16 @@ export function ExpenseSheet({ gid, eid }: { gid: string; eid: string | null }) 
   return <ExpenseForm v={v} eid={eid} />;
 }
 
+/** A tappable word in the form's sentence; it opens its part of the form below. */
+function Tok(p: { part: "payer" | "split" | "date"; open: string | null; setOpen: (v: "payer" | "split" | "date" | null) => void; children: preact.ComponentChildren }) {
+  const on = p.open === p.part;
+  return (
+    <button type="button" class={`tok${on ? " on" : ""}`} data-part={p.part} aria-expanded={on} onClick={() => p.setOpen(on ? null : p.part)}>
+      {p.children}
+    </button>
+  );
+}
+
 function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
   const gid = v.group.id;
   const cur = v.group.currency;
@@ -101,7 +112,8 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
   const [included, setIncluded] = useState<Set<string>>(init.included);
   const [typed, setTyped] = useState<Record<string, string>>(init.typed);
   const [date, setDate] = useState(init.date);
-  const [details, setDetails] = useState(false);
+  /** Which part of the sentence is open below it, if any. */
+  const [open, setOpen] = useState<"payer" | "split" | "date" | null>(null);
   const [tried, setTried] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const amountEl = useRef<HTMLInputElement | null>(null);
@@ -195,6 +207,7 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
     <Sheet
       title={title}
       parent={`/g/${gid}`}
+      group={{ name: v.group.name, hue: groupHue(gid) }}
       foot={
         <>
           {eid && !e?.deleted_at && (
@@ -204,8 +217,8 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
           )}
           <span class="grow" />
           {!e?.deleted_at && (
-            <Btn primary onClick={save} type="submit">
-              save
+            <Btn primary class="wide" onClick={save} type="submit">
+              {built.d ? `save ${formatMoney(built.d.amount, cur)}` : "save"}
             </Btn>
           )}
         </>
@@ -218,13 +231,15 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
           </p>
         )}
         {e?.deleted_at && <p class="neg">this was deleted. it no longer counts toward balances.</p>}
-        <label class="f" for="amt">
+        <label class="sr" for="amt">
           amount
         </label>
-        <Field
-          id="amt"
-          big
-          pre={currencyInfo(cur).symbol.trim()}
+        <div class="amt-hero">
+          <Field
+            id="amt"
+            big
+            fit
+            pre={currencyInfo(cur).symbol.trim()}
           inputMode="decimal"
           enterKeyHint="next"
           placeholder="0"
@@ -232,7 +247,8 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
           inputRef={(el) => (amountEl.current = el)}
           onInput={(ev) => setAmount((ev.target as HTMLInputElement).value)}
           aria-invalid={tried && parseMoney(amount, cur) === null}
-        />
+          />
+        </div>
         {settlement ? (
           <>
             <label class="f" id="from-l">
@@ -274,35 +290,61 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
           </>
         ) : (
           <>
-            <label class="f" for="desc">
+            <label class="sr" for="desc">
               what for
             </label>
-            <Field
-              id="desc"
-              value={desc}
-              maxLength={140}
-              placeholder="dinner"
-              enterKeyHint="done"
-              autoCapitalize="off"
-              onInput={(ev) => setDesc((ev.target as HTMLInputElement).value)}
-            />
-            <div class="chips row1" role="radiogroup" aria-label="category">
+            <div class="desc-hero">
+              <Field
+                id="desc"
+                fit
+                value={desc}
+                maxLength={140}
+                placeholder="what for?"
+                enterKeyHint="done"
+                autoCapitalize="off"
+                onInput={(ev) => setDesc((ev.target as HTMLInputElement).value)}
+              />
+            </div>
+            <div class="cats" role="radiogroup" aria-label="category">
               {CATEGORIES.map((c) => (
-                <button type="button" key={c} role="radio" aria-checked={shownCategory === c} class={`pick${shownCategory === c ? " on" : ""}`} onClick={() => setCategory(c)}>
-                  {c}
+                <button type="button" key={c} role="radio" aria-checked={shownCategory === c} class={`pick cat${shownCategory === c ? " on" : ""}`} onClick={() => setCategory(c)}>
+                  {shownCategory === c ? `[${c}]` : c}
                 </button>
               ))}
             </div>
-            <div class="summary-line">
-              <button type="button" class="pick" aria-expanded={details} onClick={() => setDetails(!details)}>
-                {details ? "▾" : "▸"} {memberName(v, payer)} paid · split {modeLabel} · {date === today() ? "today" : dayLabel(date)}
-              </button>
-            </div>
-            {details && (
-              <div>
-                <label class="f" id="payer-l">
+            <p class="sentence">
+              <Tok part="payer" open={open} setOpen={setOpen}>
+                  {memberName(v, payer)}
+                </Tok> paid, split{" "}
+              <Tok part="split" open={open} setOpen={setOpen}>
+                  {modeLabel}
+                </Tok>{" "}
+              {mode === "equal" ? "with" : "between"}{" "}
+              <Tok part="split" open={open} setOpen={setOpen}>
+                  {included.size} {included.size === 1 ? "person" : "people"}
+                </Tok>,{" "}
+              <Tok part="date" open={open} setOpen={setOpen}>
+                  {date === today() ? "today" : dayLabel(date)}
+                </Tok>
+              .
+            </p>
+            {built.d && amount && (
+              <p class="each">
+                {mode === "equal" && included.size > 1 && `${formatMoney(Math.max(...preview.map((x) => x.owed)), cur)} each. `}
+                {(() => {
+                  const mine = preview.find((x) => x.member_id === v.group.my_member_id);
+                  const net = (mine?.paid ?? 0) - (mine?.owed ?? 0);
+                  if (net > 0) return `you get back ${formatMoney(net, cur)}.`;
+                  if (net < 0) return `you owe ${formatMoney(-net, cur)}.`;
+                  return mine ? "you're even on this one." : "you're not in this one.";
+                })()}
+              </p>
+            )}
+            {open === "payer" && (
+              <Pane title="paid by">
+                <span class="sr" id="payer-l">
                   paid by
-                </label>
+                </span>
                 <div class="chips" role="radiogroup" aria-labelledby="payer-l">
                   {people.map((m) => (
                     <button type="button" key={m.id} role="radio" aria-checked={payer === m.id} class={`pick${payer === m.id ? " on" : ""}`} onClick={() => setPayer(m.id)}>
@@ -310,15 +352,26 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
                     </button>
                   ))}
                 </div>
-                <label class="f" id="mode-l">
+              </Pane>
+            )}
+            {open === "split" && (
+              <Pane title="split">
+                <span class="sr" id="mode-l">
                   split
-                </label>
+                </span>
                 <div class="chips seg" role="radiogroup" aria-labelledby="mode-l">
                   {MODES.map(([m, , label]) => (
-                    <button type="button" key={m} role="radio" aria-checked={mode === m} class={`pick${mode === m ? " on" : ""}`} onClick={() => {
+                    <button
+                      type="button"
+                      key={m}
+                      role="radio"
+                      aria-checked={mode === m}
+                      class={`pick${mode === m ? " on" : ""}`}
+                      onClick={() => {
                         if (m !== mode) setTyped({});
                         setMode(m);
-                      }}>
+                      }}
+                    >
                       {label}
                     </button>
                   ))}
@@ -326,7 +379,7 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
                 <div class="split-grid" role="group" aria-label="who shares this">
                   {people.map((m) => {
                     const on = included.has(m.id);
-                    const share = preview.find((s) => s.member_id === m.id)?.owed ?? 0;
+                    const share = preview.find((x) => x.member_id === m.id)?.owed ?? 0;
                     return (
                       <>
                         <label class="check" key={`c${m.id}`}>
@@ -336,7 +389,7 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
                         </label>
                         {mode === "equal" || !on ? (
                           <span class="num dim" key={`s${m.id}`} style={{ textAlign: "right" }}>
-                            {on ? formatMoney(share, cur, { symbol: false }) : ""}
+                            {on ? formatMoney(share, cur, { symbol: false }) : "—"}
                           </span>
                         ) : (
                           <Field
@@ -352,13 +405,17 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
                     );
                   })}
                 </div>
-                <label class="f" for="date">
+              </Pane>
+            )}
+            {open === "date" && (
+              <Pane title="date">
+                <label class="sr" for="date">
                   date
                 </label>
                 <div class="field">
                   <input id="date" type="date" value={date} max="2100-12-31" onInput={(ev) => setDate((ev.target as HTMLInputElement).value || today())} />
                 </div>
-              </div>
+              </Pane>
             )}
           </>
         )}
@@ -375,12 +432,6 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
         <div class="err" role="alert">
           {tried && built.err ? built.err : ""}
         </div>
-        {!settlement && built.d && amount && (
-          <p class="dim">
-            {preview.length} {preview.length === 1 ? "person" : "people"} · you{" "}
-            <Money v={(preview.find((s) => s.member_id === v.group.my_member_id)?.paid ?? 0) - (preview.find((s) => s.member_id === v.group.my_member_id)?.owed ?? 0)} cur={cur} sign />
-          </p>
-        )}
         {e && (
           <p class="dim">
             added by {memberName(v, e.created_by)}

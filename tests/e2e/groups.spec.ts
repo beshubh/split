@@ -4,7 +4,7 @@ import { addExpense, btn, groupWith, inviteCode, join, newGroup, serverGroup, si
 
 test("create a group in another currency", async ({ page }) => {
   await signIn(page, "asha");
-  await btn(page, "+ group").click();
+  await btn(page, "+ new group").click();
   await page.fill("#gname", "nyc");
   await page.locator(".pick", { hasText: "usd" }).click();
   await btn(page, "create").click();

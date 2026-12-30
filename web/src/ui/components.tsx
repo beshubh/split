@@ -22,6 +22,7 @@ type BtnProps = {
   type?: "button" | "submit";
   label?: string;
   external?: boolean;
+  expanded?: boolean;
 };
 
 /** A key: outlined, filled when primary or armed, unoutlined when quiet. Pressing inverts it. */
@@ -37,7 +38,7 @@ export function Btn(p: BtnProps) {
     );
   }
   return (
-    <button type={p.type ?? "button"} class={cls} onClick={p.onClick} disabled={p.disabled} aria-label={p.label}>
+    <button type={p.type ?? "button"} class={cls} onClick={p.onClick} disabled={p.disabled} aria-label={p.label} aria-expanded={p.expanded}>
       {p.children}
     </button>
   );
@@ -109,6 +110,8 @@ type FieldProps = {
   "aria-invalid"?: boolean;
   pre?: string;
   big?: boolean;
+  /** Size the input to its text, so it can sit centred with the block cursor right after it. */
+  fit?: boolean;
   inputRef?: (el: HTMLInputElement | null) => void;
 };
 
@@ -116,7 +119,7 @@ type FieldProps = {
  * A text input with a blinking block cursor while focused, when the caret is at the end
  * (the font is monospace, so the position is just length × char width). Elsewhere the native caret shows.
  */
-export function Field({ pre, big, inputRef, ...rest }: FieldProps) {
+export function Field({ pre, big, fit, inputRef, ...rest }: FieldProps) {
   const el = useRef<HTMLInputElement | null>(null);
   const [x, setX] = useState<number | null>(null);
   const update = () => {
@@ -143,6 +146,7 @@ export function Field({ pre, big, inputRef, ...rest }: FieldProps) {
       <input
         {...rest}
         class={big ? "big" : undefined}
+        style={fit ? { width: `${Math.max(rest.value.length, (rest.placeholder ?? "").length, 1) + 1}ch` } : undefined}
         ref={(i) => {
           el.current = i;
           inputRef?.(i);
@@ -158,6 +162,44 @@ export function Field({ pre, big, inputRef, ...rest }: FieldProps) {
       />
       <span class="cursor" style={{ left: `${x ?? 0}px` }} aria-hidden="true" />
     </div>
+  );
+}
+
+/** A box with its title cut into the top border: "┌─┤ title ├────┐". */
+export function Pane(p: { title: string; class?: string; children: ComponentChildren }) {
+  return (
+    <section class={`pane${p.class ? ` ${p.class}` : ""}`} aria-label={p.title}>
+      <span class="pt" aria-hidden="true">
+        ┤ {p.title} ├
+      </span>
+      {p.children}
+    </section>
+  );
+}
+
+/**
+ * A group screen's header, painted in the group's colour. The bar with back and status stays
+ * pinned while the rest scrolls away with the list. Goes first inside the screen's scroller.
+ */
+export function Band(p: { hue: string; path: string; title: ComponentChildren; backTo: string; right?: ComponentChildren; children?: ComponentChildren }) {
+  const style = { "--g": p.hue } as Record<string, string>;
+  return (
+    <>
+      <div class="band-nav" style={style}>
+        <Btn class="glyph" label="back" onClick={() => back(p.backTo)}>
+          {"<"}
+        </Btn>
+        <span class="grow" />
+        {p.right}
+      </div>
+      <header class="top band" style={style}>
+        <div class="path" aria-hidden="true">
+          {p.path}
+        </div>
+        <h1 class="ell">{p.title}</h1>
+        {p.children}
+      </header>
+    </>
   );
 }
 
@@ -211,7 +253,15 @@ export function Status() {
  * A bottom sheet. Closing animates out, then goes back in history, so Android back
  * and the close button behave the same. Counts as an open form while mounted.
  */
-export function Sheet(p: { title: string; parent: string; children: ComponentChildren; foot?: ComponentChildren; onClose?: () => void }) {
+export function Sheet(p: {
+  title: string;
+  parent: string;
+  children: ComponentChildren;
+  foot?: ComponentChildren;
+  onClose?: () => void;
+  /** The group this is for, as a small tag in its colour. */
+  group?: { name: string; hue: string };
+}) {
   const [closing, setClosing] = useState(false);
   useLayoutEffect(() => {
     formsOpen.value++;
@@ -234,6 +284,11 @@ export function Sheet(p: { title: string; parent: string; children: ComponentChi
       <section class={`sheet${closing ? " closing" : ""}`} role="dialog" aria-modal="true" aria-label={p.title}>
         <div class="sheet-head">
           <Rule label={p.title} />
+          {p.group && (
+            <span class="gtag" style={{ "--g": p.group.hue } as Record<string, string>}>
+              {p.group.name}
+            </span>
+          )}
           <Btn class="glyph" label="close" onClick={close}>
             ×
           </Btn>

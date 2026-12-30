@@ -9,10 +9,11 @@ import { api } from "../store/api";
 import { sessionReady } from "../store/session";
 import { cachedActivity, resolveConflict, signOut, syncNow } from "../store/sync";
 import { conflicts, groups, groupView, me, memberName, outboxCount, say } from "../store/state";
-import { Btn, Empty, Field, Logo, Money, Rule, Status, Top } from "./components";
+import { Band, Btn, Empty, Field, Logo, Money, Pane, Rule, Status, Top } from "./components";
 import { dayLabel } from "./format";
 import { canPrompt, installHint, isIos, promptInstall, standalone } from "./install";
 import { GroupPending, useGroup } from "./loading";
+import { groupHue } from "./look";
 import { navigate, scrollRef } from "./router";
 
 async function copy(text: string, what: string) {
@@ -31,6 +32,7 @@ export function InfoScreen({ gid }: { gid: string }) {
   const [newName, setNewName] = useState("");
   const [rename, setRename] = useState<string | null>(null);
   const [err, setErr] = useState("");
+  const [showCode, setShowCode] = useState(false);
   if (!v) return <GroupPending state={state} />;
   const g = v.group;
   const cur = g.currency;
@@ -46,34 +48,60 @@ export function InfoScreen({ gid }: { gid: string }) {
   };
   return (
     <div class="screen">
-      <Top title={g.name} backTo={`/g/${gid}`} right={<Status />} />
-      <main class="scroll" ref={scrollRef}>
-        <Rule label="invite" />
-        {g.invite_code ? (
-          <>
-            <p class="dim">send the link, or have them type the code on the join screen.</p>
-            <div class="code" aria-label={`invite code ${formatInvite(g.invite_code).split("").join(" ")}`}>
-              {formatInvite(g.invite_code)}
-            </div>
-            <div class="actions">
-              {"share" in navigator && (
+      <main class="scroll banded" ref={scrollRef}>
+        <Band hue={groupHue(gid)} path="~/groups/" title={g.name} backTo={`/g/${gid}`} right={<Status />}>
+          <div class="band-sub">people + invite</div>
+        </Band>
+        <Pane title="invite">
+          {g.invite_code ? (
+            <>
+              <p class="say">anyone with this link can join {g.name}.</p>
+              <div class="url">{link.replace(/^https?:\/\//, "")}</div>
+              {"share" in navigator ? (
                 <Btn
                   primary
+                  class="wide"
                   onClick={() => navigator.share({ title: `join ${g.name} on ${APP_NAME}`, text: `join "${g.name}" on ${APP_NAME}. code ${formatInvite(g.invite_code)}`, url: link }).catch(() => undefined)}
                 >
-                  share link
+                  share invite link
+                </Btn>
+              ) : (
+                <Btn primary class="wide" onClick={() => copy(link, "link")}>
+                  copy invite link
                 </Btn>
               )}
-              <Btn onClick={() => copy(link, "link")}>copy link</Btn>
-              <Btn onClick={() => copy(formatInvite(g.invite_code), "code")}>copy code</Btn>
-              <Btn quiet onClick={() => rotateInvite(gid)}>
-                new code
-              </Btn>
-            </div>
-          </>
-        ) : (
-          <p class="dim">{g.version > 0 ? "making a new code…" : "the invite code appears once this group reaches the server."}</p>
-        )}
+              <div class="links">
+                {"share" in navigator && (
+                  <Btn quiet onClick={() => copy(link, "link")}>
+                    copy link
+                  </Btn>
+                )}
+                <Btn quiet class="end" expanded={showCode} onClick={() => setShowCode(!showCode)}>
+                  {showCode ? "hide code" : "show code"}
+                </Btn>
+              </div>
+              {showCode && (
+                <div class="codebox">
+                  <span class="dim">or type this on the join screen</span>
+                  <div class="code" aria-label={`invite code ${formatInvite(g.invite_code).split("").join(" ")}`}>
+                    {formatInvite(g.invite_code)}
+                  </div>
+                  <div class="links">
+                    <Btn quiet onClick={() => copy(formatInvite(g.invite_code), "code")}>
+                      copy code
+                    </Btn>
+                    <Btn quiet class="end" onClick={() => rotateInvite(gid)}>
+                      new code
+                    </Btn>
+                  </div>
+                  <p class="dim">a new code stops the old link and code from working.</p>
+                </div>
+              )}
+            </>
+          ) : (
+            <p class="dim">{g.version > 0 ? "making a new code…" : "the invite link appears once this group reaches the server."}</p>
+          )}
+        </Pane>
         <Rule label={`people (${v.active.length})`} />
         {v.active.map((m) => {
           const b = v.bal[m.id] ?? 0;
@@ -218,8 +246,8 @@ export function ActivityScreen({ gid }: { gid: string }) {
   let day = "";
   return (
     <div class="screen">
-      <Top title="history" backTo={`/g/${gid}/info`} />
-      <main class="scroll" ref={scrollRef}>
+      <main class="scroll banded" ref={scrollRef}>
+        <Band hue={groupHue(gid)} path={`~/groups/${v.group.name}/`} title="history" backTo={`/g/${gid}/info`} right={<Status />} />
         {items === null && <p class="dim">{state === "offline" ? "history needs a connection the first time." : "fetching history…"}</p>}
         {items?.map((a) => {
           const d = new Date(a.created_at);
@@ -276,7 +304,9 @@ function SignedInAs({ back }: { back: string }) {
   return (
     <>
       <p class="dim signed-in">
-        signed in as <span class="b">{user.email}</span>
+        joining as <span class="b fg">{user.name}</span>
+        <br />
+        signed in as {user.email}
       </p>
       {warn && (
         <p class="neg">
@@ -297,6 +327,20 @@ function SignedInAs({ back }: { back: string }) {
         </Btn>
       </div>
     </>
+  );
+}
+
+/** The group you're about to join, in its colour. */
+function InviteCard({ preview, lead }: { preview: InvitePreview; lead: string }) {
+  const n = preview.group.member_count;
+  return (
+    <div class="invite-card" style={{ "--g": groupHue(preview.group.id) } as Record<string, string>}>
+      <div class="k">{lead}</div>
+      <h2>{preview.group.name}</h2>
+      <div class="ppl">
+        {n} {n === 1 ? "person is" : "people are"} in it
+      </div>
+    </div>
   );
 }
 
@@ -369,14 +413,12 @@ export function JoinScreen({ code }: { code?: string }) {
         <div class="screen">
           <Top title="join" backTo="/" />
           <main class="scroll">
-            <p>
-              you're already in <span class="b">{preview.group.name}</span>.
-            </p>
+            <InviteCard preview={preview} lead="you're already in" />
             <SignedInAs back={back} />
             <div class="err" role="alert">
               {err}
             </div>
-            <Btn primary onClick={() => void open(preview.group.id)} disabled={state === "opening"}>
+            <Btn primary class="wide" onClick={() => void open(preview.group.id)} disabled={state === "opening"}>
               {state === "opening" ? "opening…" : "open it"}
             </Btn>
           </main>
@@ -387,9 +429,7 @@ export function JoinScreen({ code }: { code?: string }) {
       <div class="screen">
         <Top title="join" backTo="/" />
         <main class="scroll">
-          <p>
-            join <span class="b">{preview.group.name}</span> <span class="dim">· {preview.group.member_count} people</span>
-          </p>
+          <InviteCard preview={preview} lead="you're invited to" />
           <SignedInAs back={back} />
           <IosCode code={normalized} />
           {preview.unclaimed.length > 0 && (
@@ -411,8 +451,8 @@ export function JoinScreen({ code }: { code?: string }) {
           <div class="err" role="alert">
             {err}
           </div>
-          <Btn primary onClick={join} disabled={state === "joining" || state === "opening"}>
-            {state === "joining" ? "joining…" : state === "opening" ? "opening…" : "join group"}
+          <Btn primary class="wide" onClick={join} disabled={state === "joining" || state === "opening"}>
+            {state === "joining" ? "joining…" : state === "opening" ? "opening…" : `join ${preview.group.name}`}
           </Btn>
         </main>
       </div>

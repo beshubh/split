@@ -35,7 +35,8 @@ test("₹100 split three ways is 33.34 / 33.33 / 33.33 and nets to zero", async 
   const entry = page.locator(".entry", { hasText: "thali" });
   await expect(entry).toContainText("₹100.00");
   // Your member id is the oldest, so the extra paisa is yours: you owe 33.34 and are owed 66.66.
-  await expect(entry.locator(".mine")).toHaveText(/you\s*\+66\.66/);
+  await expect(entry.locator(".lbl")).toHaveText("you lent");
+  await expect(entry.locator(".mine")).toHaveText(/\+₹66\.66/);
   await waitIdle(page);
   const s = await apiFrom<SyncResponse>(page, "POST", "/sync", { groups: {} });
   const e = s.groups.find((g) => g.group.id === gid)!.expenses.find((x) => x.description === "thali")!;

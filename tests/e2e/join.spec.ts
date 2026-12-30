@@ -1,7 +1,7 @@
 /** Every way into a group: link signed in or out, typed code, pasted URL, already a member, account switches. */
 import type { SyncResponse } from "../../shared/api";
 import { expect, type Page, test } from "./fixtures";
-import { addExpense, apiFrom, btn, inviteCode, newGroup, signIn, waitIdle } from "./helpers";
+import { addExpense, apiFrom, btn, inviteCode, joinBtn, newGroup, signIn, waitIdle } from "./helpers";
 
 /** The members the server has for a group, by name: proof the join reached D1. */
 async function serverMembers(page: Page, gid: string): Promise<string[]> {
@@ -35,7 +35,7 @@ test("join from a link while signed in", async ({ browser }) => {
   await signIn(b, "bo");
   await b.goto(`/join/${code}`);
   await expect(b.locator("main")).toContainText("join goa trip");
-  await btn(b, "join group").click();
+  await joinBtn(b).click();
   await joined(b, gid, "bo");
 });
 
@@ -46,7 +46,7 @@ test("join from a link while signed out: sign in, come back to the invite, join"
   await b.getByLabel("dev name").fill(`cy${Date.now()}`);
   await btn(b, "dev sign in").click();
   await expect(b).toHaveURL(new RegExp(`/join/${code}$`));
-  await btn(b, "join group").click();
+  await joinBtn(b).click();
   await expect(b).toHaveURL(new RegExp(`/g/${gid}$`));
   await expect(b.locator(".entry", { hasText: "villa" })).toBeVisible();
 });
@@ -58,7 +58,7 @@ test("join by typing the code, in any case, with or without the dash", async ({ 
   await b.goto("/join");
   await b.fill("#code", `${code.slice(0, 5).toLowerCase()}-${code.slice(5).toLowerCase()}`);
   await btn(b, "look up").click();
-  await btn(b, "join group").click();
+  await joinBtn(b).click();
   await joined(b, gid, "bo");
 });
 
@@ -69,7 +69,7 @@ test("join by pasting the whole invite link", async ({ browser }) => {
   await b.goto("/join");
   await b.fill("#code", `https://split.funlabs.systems/join/${code}`);
   await btn(b, "look up").click();
-  await btn(b, "join group").click();
+  await joinBtn(b).click();
   await joined(b, gid, "bo");
 });
 
@@ -89,7 +89,7 @@ test("opening an invite link directly shows loading, never the empty code form",
   });
   await b.goto(`/join/${code}`);
   await expect(b.locator("main")).toContainText(/loading|looking/);
-  await expect(btn(b, "join group")).toBeVisible();
+  await expect(joinBtn(b)).toBeVisible();
   expect(await b.evaluate(() => (window as unknown as { sawForm?: boolean }).sawForm ?? false)).toBe(false);
 });
 
@@ -104,7 +104,8 @@ test("already a member, on a device that hasn't synced the group yet: names the 
     await r.continue();
   });
   await b.goto(`/api/auth/dev?email=${encodeURIComponent(email)}&name=asha&next=/join/${code}`);
-  await expect(b.locator("main")).toContainText("you're already in goa trip");
+  await expect(b.locator(".invite-card")).toContainText("you're already in");
+  await expect(b.locator(".invite-card h2")).toHaveText("goa trip");
   await expect(b.locator("main")).toContainText(email);
   await btn(b, "open it").click();
   await expect(b).toHaveURL(new RegExp(`/g/${gid}$`));
@@ -142,7 +143,7 @@ test("switching Google accounts without signing out: the device takes on the new
   await b.goto(`/api/auth/dev?email=${encodeURIComponent(cy)}&name=cy&next=/join/${code}`);
   await expect(b.locator("main")).toContainText("join goa trip");
   await expect(b.locator("main")).toContainText(cy);
-  await btn(b, "join group").click();
+  await joinBtn(b).click();
   await joined(b, gid, "cy");
   await b.goto("/");
   await expect(b.locator(".row", { hasText: "goa trip" })).toBeVisible();
@@ -170,7 +171,7 @@ test("claiming a name keeps what was added for it", async ({ browser }) => {
   await signIn(b, "robert");
   await b.goto(`/join/${code}`);
   await b.locator(".pick", { hasText: /^bo$/ }).click();
-  await btn(b, "join group").click();
+  await joinBtn(b).click();
   await expect(b).toHaveURL(new RegExp(`/g/${gid}$`));
   // Bo owes 450 of the villa: it's now "you".
   await expect(b.locator(".hero")).toContainText("you owe");
@@ -191,6 +192,7 @@ test("a bad, replaced or offline code says why", async ({ browser }) => {
   await expect(b.locator(".err")).toContainText("doesn't look right");
   // Replace the code: the old one stops working.
   await a.goto(`/g/${gid}/info`);
+  await btn(a, "show code").click();
   await btn(a, "new code").click();
   await expect(a.locator(".code")).not.toHaveText(`${code.slice(0, 5)}-${code.slice(5)}`);
   await waitIdle(a);

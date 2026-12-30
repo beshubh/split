@@ -2,8 +2,11 @@ import { useState } from "preact/hooks";
 import { APP_NAME, CURRENCIES } from "../../../shared/constants";
 import * as rules from "../../../shared/rules";
 import { createGroup } from "../store/actions";
+import { formatMoney } from "../../../shared/money";
 import { everSynced, expenses, groups, groupView, me, totals } from "../store/state";
-import { Btn, Empty, Field, Money, Rule, Sheet, Status, Top } from "./components";
+import { Btn, Empty, Field, Money, Pane, Rule, Sheet, Status, Top } from "./components";
+import { dayLabel } from "./format";
+import { groupHue, monogram, names } from "./look";
 import { canPrompt, installHint, promptInstall } from "./install";
 import { holdKeyboard } from "./keyboard";
 import { link, navigate, scrollRef } from "./router";
@@ -17,14 +20,73 @@ const lastTouched = (gid: string, fallback: number) => {
 function GroupRow({ gid }: { gid: string }) {
   const v = groupView(gid).value;
   if (!v) return null;
+  const g = v.group;
+  const last = v.entries[0];
+  const others = v.active.filter((m) => m.id !== g.my_member_id).map((m) => m.name);
+  const sub = last
+    ? `${last.kind === "settlement" ? "a payment" : last.description}, ${dayLabel(last.spent_on)}`
+    : others.length
+      ? `with ${names(others)}`
+      : "just you so far";
+  const settled = v.mine === 0;
   return (
-    <a class="row" href={`/g/${gid}`} onClick={link}>
-      <span class="mark" aria-hidden="true">
-        {">"}
+    <a class={`row grp${settled ? " done" : ""}`} href={`/g/${gid}`} onClick={link} style={{ "--g": groupHue(gid) } as Record<string, string>}>
+      <span class="blk" aria-hidden="true">
+        {monogram(g.name)}
       </span>
-      <span class="ell">{v.group.name}</span>
-      {v.mine === 0 ? <span class="dim">settled</span> : <Money v={v.mine} cur={v.group.currency} sign />}
+      <span class="ell">
+        <span class="nm">{g.name}</span>
+        <span class="sub ell">{sub}</span>
+      </span>
+      <span class="r">
+        {settled ? (
+          <span class="dim">settled</span>
+        ) : (
+          <>
+            <span class="k">{v.mine > 0 ? "owes you" : "you owe"}</span>
+            <Money v={v.mine} cur={g.currency} sign />
+          </>
+        )}
+      </span>
     </a>
+  );
+}
+
+/** Where you stand overall in one currency, and the biggest exception to it. */
+function Overall({ cur, total, many }: { cur: string; total: number; many: boolean }) {
+  let owedIn = 0;
+  let oweIn = 0;
+  let against: { name: string; v: number } | null = null;
+  for (const g of Object.values(groups.value)) {
+    if (g.archived_at !== null || g.currency !== cur) continue;
+    const v = groupView(g.id).value;
+    if (!v || v.mine === 0) continue;
+    if (v.mine > 0) owedIn += v.mine;
+    else oweIn -= v.mine;
+    // The group that pulls the other way from the total, if any: the one worth mentioning.
+    const opposite = total >= 0 ? v.mine < 0 : v.mine > 0;
+    if (opposite && (!against || Math.abs(v.mine) > Math.abs(against.v))) against = { name: g.name, v: v.mine };
+  }
+  const width = 24;
+  const inW = owedIn + oweIn === 0 ? 0 : Math.round((owedIn / (owedIn + oweIn)) * width);
+  return (
+    <Pane title={many ? `overall, ${cur.toLowerCase()}` : "overall"} class="total">
+      <div class="l">{total > 0 ? "you're owed" : total < 0 ? "you owe" : "all settled up"}</div>
+      <Money v={total} cur={cur} sign class="n" />
+      {against && (
+        <div class="s">
+          {against.v < 0 ? "you owe " : "you're owed "}
+          <span class={against.v < 0 ? "neg" : "pos"}>{formatMoney(Math.abs(against.v), cur)}</span> in {against.name}
+        </div>
+      )}
+      {owedIn + oweIn > 0 && (
+        <div class="meter2" aria-label={`owed to you ${formatMoney(owedIn, cur)}, you owe ${formatMoney(oweIn, cur)}`}>
+          <span class="pos">{"█".repeat(inW)}</span>
+          <span class="neg">{"█".repeat(width - inW)}</span>
+          <span class="dim"> in / out</span>
+        </div>
+      )}
+    </Pane>
   );
 }
 
@@ -52,12 +114,9 @@ export function Home() {
       />
       <main class="scroll" ref={scrollRef}>
         {Object.entries(t).map(([cur, v]) => (
-          <div class="hero" key={cur}>
-            <span>{Object.keys(t).length > 1 ? `net ${cur.toLowerCase()}` : "net"}</span>
-            {v === 0 ? <span class="dim">settled</span> : <Money v={v} cur={cur} sign />}
-          </div>
+          <Overall key={cur} cur={cur} total={v} many={Object.keys(t).length > 1} />
         ))}
-        <Rule />
+        {live.length > 0 && <Rule label="your groups" />}
         {live.map((g) => (
           <GroupRow key={g.id} gid={g.id} />
         ))}
@@ -91,17 +150,18 @@ export function Home() {
         )}
       </main>
       <nav class="bar-bottom" aria-label="actions">
+        <Btn quiet href="/join">
+          join
+        </Btn>
         <Btn
           primary
+          class="end"
           onClick={() => {
             holdKeyboard();
             navigate("/new");
           }}
         >
-          + group
-        </Btn>
-        <Btn quiet href="/join">
-          join
+          + new group
         </Btn>
       </nav>
     </div>

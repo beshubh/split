@@ -11,8 +11,11 @@ export async function signIn(page: Page, name: string) {
 
 export const btn = (page: Page, text: string) => page.locator(".btn", { hasText: text }).first();
 
+/** The join button on an invite: "join goa trip". */
+export const joinBtn = (page: Page) => page.locator(".btn.primary", { hasText: /^join\s/ });
+
 export async function newGroup(page: Page, name: string): Promise<string> {
-  await btn(page, "+ group").click();
+  await btn(page, "+ new group").click();
   await page.fill("#gname", name);
   await btn(page, "create").click();
   await page.waitForURL(/\/g\/[0-9a-f-]{36}$/);
@@ -30,7 +33,10 @@ export async function addExpense(page: Page, amount: string, desc: string) {
 /** Opens the group's invite screen and returns the code once the server has issued it. */
 export async function inviteCode(page: Page, gid: string): Promise<string> {
   await page.goto(`/g/${gid}/info`);
+  const show = btn(page, "show code");
   const code = page.locator(".code");
+  // The code is tucked away behind "show code", which appears once the server has issued one.
+  if (!(await code.isVisible())) await show.click({ timeout: 20_000 });
   await expect(code).toBeVisible({ timeout: 20_000 });
   return (await code.innerText()).replace("-", "");
 }
@@ -38,7 +44,7 @@ export async function inviteCode(page: Page, gid: string): Promise<string> {
 export async function join(page: Page, code: string, claim?: string) {
   await page.goto(`/join/${code}`);
   if (claim) await page.locator(".pick", { hasText: claim }).click();
-  await btn(page, "join group").click();
+  await joinBtn(page).click();
   await page.waitForURL(/\/g\/[0-9a-f-]{36}$/);
 }
 
@@ -91,12 +97,18 @@ export async function groupWith(page: Page, name: string, others: string[]): Pro
   return gid;
 }
 
-/** Opens "+ add", fills the amount and description, and expands the details. */
+/** Opens "+ add expense", fills the amount and description, and opens the split. */
 export async function startExpense(page: Page, amount: string, desc: string) {
   await btn(page, "+ add").click();
   await page.fill("#amt", amount);
   await page.fill("#desc", desc);
-  await page.locator(".summary-line .pick").click();
+  await openPart(page, "split");
+}
+
+/** Opens one part of the expense form's sentence: who paid, the split, or the date. */
+export async function openPart(page: Page, part: "payer" | "split" | "date") {
+  const tok = page.locator(`.tok[data-part=${part}]`).first();
+  if ((await tok.getAttribute("aria-expanded")) !== "true") await tok.click();
 }
 
 export const chip = (page: Page, group: "payer-l" | "mode-l" | "from-l" | "to-l" | "who-l", text: string | RegExp) =>

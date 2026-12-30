@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatMoney } from "../../../shared/money";
 import { groupView, type GroupView, type LocalExpense, memberName } from "../store/state";
-import { Btn, Empty, Money, Rule, Status, Top } from "./components";
+import { Band, Btn, Empty, Money, Rule, Status, Top } from "./components";
 import { dayLabel } from "./format";
 import { holdKeyboard } from "./keyboard";
+import { groupHue, names } from "./look";
 import { GroupPending, useGroup } from "./loading";
 import { link, navigate, scrollRef } from "./router";
 
@@ -28,8 +29,9 @@ function items(entries: LocalExpense[]): Item[] {
 
 function payerText(v: GroupView, e: LocalExpense): string {
   const payers = e.shares.filter((s) => s.paid > 0);
-  if (payers.length === 1) return `${memberName(v, payers[0]!.member_id)} paid`;
-  return `${payers.length} people paid`;
+  const amount = formatMoney(e.amount, v.group.currency);
+  if (payers.length === 1) return `${memberName(v, payers[0]!.member_id)} paid ${amount}`;
+  return `${payers.length} people paid ${amount}`;
 }
 
 function Entry({ v, e }: { v: GroupView; e: LocalExpense }) {
@@ -43,17 +45,16 @@ function Entry({ v, e }: { v: GroupView; e: LocalExpense }) {
   const title = settle ? `${memberName(v, from ?? "")} → ${memberName(v, to ?? "")}` : e.description;
   return (
     <a class={cls} href={`/g/${v.group.id}/e/${e.id}`} onClick={link}>
-      <span class="tag">{settle ? "paid" : e.category}</span>
-      <span class="ell">{title}</span>
-      <Money v={e.amount} cur={cur} />
-      <span class="who ell">{settle ? "settlement" : payerText(v, e)}</span>
-      {effect === null || effect === 0 ? (
-        <span class="mine dim">{effect === 0 ? "even" : "not involved"}</span>
+      <span class="tag">[{settle ? "paid" : e.category}]</span>
+      <span class="ell t">{title}</span>
+      <span class="lbl">{settle ? "" : effect === null ? "not involved" : effect === 0 ? "even" : effect > 0 ? "you lent" : "you owe"}</span>
+      <span class="who ell">{settle ? `settlement, ${formatMoney(e.amount, cur)}` : payerText(v, e)}</span>
+      {settle ? (
+        <Money v={e.amount} cur={cur} class="mine" />
+      ) : effect === null || effect === 0 ? (
+        <span class="mine" />
       ) : (
-        <span class="mine">
-          <span class="dim">you </span>
-          <span class={`num ${effect > 0 ? "pos" : "neg"}`}>{formatMoney(effect, cur, { sign: "always", symbol: false })}</span>
-        </span>
+        <Money v={effect} cur={cur} sign class="mine" />
       )}
       {e.pending && <span class="sr">not synced yet</span>}
       {e.conflict && <span class="sr">conflict, needs a decision</span>}
@@ -134,6 +135,18 @@ function Ledger({ v, scroller }: { v: GroupView; scroller: HTMLElement | null })
   );
 }
 
+/** "asha and bo owe you", "you owe asha", "you're settled up". */
+function stance(v: GroupView): string {
+  const me = v.group.my_member_id;
+  if (v.mine === 0) return "you're settled up";
+  if (v.mine > 0) {
+    const from = v.payments.filter((p) => p.to === me).map((p) => memberName(v, p.from));
+    return from.length ? `${names(from)} ${from.length === 1 ? "owes" : "owe"} you` : "you're owed";
+  }
+  const to = v.payments.filter((p) => p.from === me).map((p) => memberName(v, p.to));
+  return to.length ? `you owe ${names(to)}` : "you owe";
+}
+
 export function GroupScreen({ gid }: { gid: string }) {
   const { v, state } = useGroup(gid);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
@@ -147,27 +160,37 @@ export function GroupScreen({ gid }: { gid: string }) {
   const settled = v.mine === 0;
   return (
     <div class="screen">
-      <Top
-        title={v.group.name}
-        backTo="/"
-        right={
-          <>
-            <Status />
-            <Btn href={`/g/${gid}/info`} label="invite and group settings">
-              inv
-            </Btn>
-          </>
-        }
-      />
-      <main class="scroll" ref={onScroller}>
-        <div class="hero">
-          <span>{settled ? "you are settled up" : v.mine > 0 ? "you are owed" : "you owe"}</span>
-          {!settled && <Money v={Math.abs(v.mine)} cur={cur} class={v.mine > 0 ? "pos" : "neg"} />}
-        </div>
-        {v.group.archived_at !== null && <p class="dim">archived. still editable; unarchive in [inv].</p>}
-        <div>
-          <Btn href={`/g/${gid}/settle`}>settle up</Btn>
-        </div>
+      <main class="scroll banded" ref={onScroller}>
+        <Band
+          hue={groupHue(gid)}
+          path="~/groups/"
+          title={v.group.name}
+          backTo="/"
+          right={
+            <>
+              <Status />
+              <Btn href={`/g/${gid}/info`} label="people, invite and group settings">
+                people + invite
+              </Btn>
+            </>
+          }
+        >
+          <div class="tags-ppl" aria-label="people">
+            {v.active.map((m) => (
+              <span key={m.id}>{memberName(v, m.id)}</span>
+            ))}
+          </div>
+          <div class="hero stance">
+            <span class="say">{stance(v)}</span>
+            {settled ? <span class="v dim">all square</span> : <Money v={v.mine} cur={cur} sign class="v" />}
+            {!settled && (
+              <Btn href={`/g/${gid}/settle`} class="go">
+                settle up
+              </Btn>
+            )}
+          </div>
+        </Band>
+        {v.group.archived_at !== null && <p class="dim">archived. still editable; unarchive it under people + invite.</p>}
         {v.entries.length === 0 ? (
           <Empty art={"   .--------.\n   | ------ |\n   | ------ |\n   '--------'"}>
             nothing here yet.{"\n"}add the first expense.
@@ -185,7 +208,7 @@ export function GroupScreen({ gid }: { gid: string }) {
             navigate(`/g/${gid}/add`);
           }}
         >
-          + add
+          + add expense
         </Btn>
       </nav>
     </div>

@@ -1,7 +1,7 @@
 /** Expenses: every split mode, another payer, dates, edit, delete, and the history of it all. */
 import type { Activity } from "../../shared/api";
 import { expect, test } from "./fixtures";
-import { apiFrom, btn, chip, groupWith, serverGroup, sharesByName, signIn, startExpense, waitIdle } from "./helpers";
+import { apiFrom, btn, chip, groupWith, openPart, serverGroup, sharesByName, signIn, startExpense, waitIdle } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await signIn(page, "asha");
@@ -73,9 +73,12 @@ test("shares: 2 to 1", async ({ page }) => {
 test("someone else paid, on another day", async ({ page }) => {
   const gid = await groupWith(page, "trip", ["bo"]);
   await startExpense(page, "400", "dinner");
+  await openPart(page, "payer");
   await chip(page, "payer-l", "bo").click();
+  await openPart(page, "date");
   await page.fill("#date", "2026-12-25");
-  await expect(page.locator(".summary-line")).toContainText("bo paid");
+  await expect(page.locator(".sentence")).toContainText("bo paid");
+  await expect(page.locator(".sentence")).toContainText("25 dec");
   await btn(page, "save").click();
   const { e, by } = await saved(page, gid, "dinner");
   expect(e.spent_on).toBe("2026-12-25");

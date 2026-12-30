@@ -926,6 +926,446 @@ p {
   margin: 0 auto;
 }
 
+/* ---------- panes, group colours, bands ----------
+   A pane is a box with its title cut into the top border, like a terminal UI. Every group has a
+   colour of its own (--g); text on it is always --ink, so it reads the same in both themes. */
+
+:root {
+  --ink: #17150f;
+}
+.pane {
+  position: relative;
+  border: 1px solid var(--key);
+  padding: 18px 14px 14px;
+  margin-top: 20px;
+}
+.pane > .pt {
+  position: absolute;
+  top: -11px;
+  left: 10px;
+  padding: 0 4px;
+  background: var(--bg);
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre;
+}
+
+/* home */
+.top h1.logo {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 4px;
+  color: var(--accent);
+  font-size: 20px;
+}
+.top h1.logo::after {
+  content: "";
+  flex: none;
+  width: 0.55em;
+  height: 1.05em;
+  background: var(--accent);
+}
+.total .l {
+  color: var(--dim);
+  font-size: 14px;
+}
+.total .n {
+  display: block;
+  margin: 2px 0 4px;
+  font-size: clamp(26px, 10.5vw, 40px);
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.total .s {
+  color: var(--dim);
+  font-size: 13px;
+}
+.meter2 {
+  margin-top: 10px;
+  font-size: 12px;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.meter2 .dim {
+  letter-spacing: 0;
+}
+.row.grp {
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  column-gap: 12px;
+  min-height: 72px;
+}
+.row.grp + .row.grp {
+  box-shadow: inset 0 1px 0 var(--line);
+}
+.blk {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  background: var(--g);
+  color: var(--ink);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.grp.done .blk {
+  background: transparent;
+  color: var(--dim);
+  box-shadow: inset 0 0 0 1px var(--key);
+}
+.grp .nm {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+}
+.grp.done .nm {
+  color: var(--dim);
+}
+.grp .sub {
+  display: block;
+  color: var(--dim);
+  font-size: 13px;
+}
+.grp .r {
+  text-align: right;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 18px;
+}
+.grp .r .k {
+  display: block;
+}
+.grp .r .num {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+.bar-bottom .btn.primary {
+  box-shadow: 4px 4px 0 var(--fg);
+}
+.bar-bottom .btn.primary:active {
+  box-shadow: none;
+}
+
+/* group screens: a band in the group's colour, with a pinned bar for back and status */
+.scroll.banded {
+  padding-top: 0;
+}
+.band-nav {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 calc(-1 * var(--pad));
+  padding: calc(var(--safe-top) + 10px) calc(var(--pad) - 4px) 6px;
+  background: var(--g);
+  color: var(--ink);
+}
+.band-nav .grow {
+  flex: 1;
+}
+.band-nav .btn {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.band-nav .btn:active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--g);
+}
+@media (hover: hover) {
+  .band-nav .btn:hover {
+    border-color: var(--ink);
+    background: rgb(23 21 15 / 0.12);
+  }
+}
+.band-nav .status,
+.band-nav .status .dot {
+  color: var(--ink);
+}
+.band-nav .btn:focus-visible {
+  outline-color: var(--ink);
+}
+.top.band {
+  display: block;
+  position: static;
+  min-height: 0;
+  margin: 0 calc(-1 * var(--pad)) 6px;
+  padding: 0 var(--pad) 18px;
+  background: var(--g);
+  color: var(--ink);
+}
+.band .path {
+  font-size: 13px;
+  opacity: 0.7;
+}
+.top.band h1 {
+  padding: 0;
+  font-size: 28px;
+  line-height: 36px;
+  letter-spacing: -0.02em;
+}
+.band-sub {
+  font-size: 14px;
+}
+.tags-ppl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.tags-ppl span {
+  padding: 0 5px;
+  background: var(--ink);
+  color: var(--g);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 700;
+}
+.hero.stance {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 12px;
+  margin-top: 16px;
+  padding: 12px 12px 12px 14px;
+  background: var(--ink);
+  color: #ece8dc;
+}
+.stance .say {
+  color: #a9a597;
+  font-size: 13px;
+}
+.stance .v {
+  grid-column: 1;
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 700;
+}
+.stance .v.pos {
+  color: #8fd6a2;
+}
+.stance .v.neg {
+  color: #f39a8e;
+}
+.stance .v.dim {
+  color: #a9a597;
+  font-size: 16px;
+}
+.stance .go {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  background: var(--g);
+  border-color: var(--g);
+  color: var(--ink);
+}
+.stance .go:active {
+  background: #ece8dc;
+  border-color: #ece8dc;
+  color: var(--ink);
+}
+
+/* ledger lines: [tag] what, who paid what; what it means for you on the right */
+.entry {
+  grid-template-columns: 7ch minmax(0, 1fr) auto;
+}
+.entry .tag {
+  font-size: 12px;
+}
+.entry .lbl {
+  color: var(--dim);
+  font-size: 12px;
+}
+.entry .who {
+  font-size: 13px;
+}
+.entry .mine {
+  font-weight: 700;
+}
+
+/* the expense sheet: the amount, what for, a category, and one sentence you can tap */
+.gtag {
+  flex: none;
+  max-width: 40%;
+  margin: 0 8px;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--g);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+.amt-hero .field {
+  justify-content: center;
+  margin-top: 16px;
+  border-bottom: 0;
+  font-size: 52px;
+}
+.amt-hero .field input.big {
+  flex: none;
+  max-width: 100%;
+  font-size: 52px;
+  line-height: 60px;
+}
+.amt-hero .field .pre {
+  align-self: flex-start;
+  margin-top: 10px;
+  padding-right: 4px;
+  font-size: 26px;
+}
+.amt-hero .field .cursor {
+  height: 0.85em;
+}
+.desc-hero .field {
+  justify-content: center;
+  border-bottom: 0;
+  font-size: 17px;
+}
+.desc-hero .field input {
+  flex: none;
+  max-width: 100%;
+  font-size: 17px;
+  border-bottom: 1px solid var(--line);
+}
+.cats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 4px;
+  margin-top: 12px;
+}
+.pick.cat {
+  min-height: 32px;
+  padding: 0 6px;
+  border-color: transparent;
+  color: var(--dim);
+}
+.pick.cat.on {
+  background: var(--fg);
+  border-color: var(--fg);
+  color: var(--bg);
+}
+.sentence {
+  margin: 20px 0 0;
+  text-align: center;
+  font-size: 16px;
+  line-height: 38px;
+}
+.tok {
+  appearance: none;
+  padding: 3px 3px;
+  line-height: 24px;
+  border: 0;
+  border-bottom: 1px dashed var(--accent);
+  border-radius: 2px 2px 0 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 240ms var(--spring), background-color 120ms, color 120ms;
+}
+.tok:active {
+  transform: scale(0.94);
+  transition: transform 40ms ease-out, background-color 0ms, color 0ms;
+}
+.tok.on {
+  background: var(--fg);
+  border-bottom-color: var(--fg);
+  color: var(--bg);
+}
+.each {
+  margin: 0;
+  text-align: center;
+  color: var(--dim);
+  font-size: 13px;
+}
+.sheet .pane {
+  margin-top: 22px;
+}
+.btn.wide {
+  width: 100%;
+  min-height: 50px;
+  justify-content: space-between;
+  padding: 0 16px;
+}
+.sheet-foot .btn.wide {
+  width: auto;
+  flex: 1;
+}
+.sheet-foot:has(.wide) .grow {
+  display: none;
+}
+
+/* invite and join */
+.pane .say {
+  margin: 0 0 2px;
+}
+.pane .url {
+  margin: 0 0 14px;
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pane .url::before {
+  content: "$ ";
+  color: var(--accent);
+}
+.links {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.links .btn.quiet {
+  padding: 0 4px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--line);
+}
+.links .end {
+  margin-left: auto;
+}
+.codebox {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+.invite-card {
+  margin: 16px 0 4px;
+  padding: 18px 16px;
+  background: var(--g);
+  color: var(--ink);
+}
+.invite-card .k {
+  font-size: 14px;
+  opacity: 0.75;
+}
+.invite-card h2 {
+  margin: 4px 0 8px;
+  font-size: 30px;
+  line-height: 38px;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.invite-card .ppl {
+  font-size: 14px;
+}
+.signed-in .fg {
+  color: var(--fg);
+}
+
 /* ---------- motion ---------- */
 
 ::view-transition-old(screen),
@@ -985,6 +1425,7 @@ html.back::view-transition-new(screen) {
   /* Colour still flips on press; nothing moves. */
   .btn:active,
   .pick:active,
+  .tok:active,
   .row:active,
   .entry:active {
     transform: none;

@@ -3,8 +3,9 @@ import { APP_NAME } from "../../../shared/constants";
 import { currencyInfo, formatMoney, minorToDecimal, moneyToInput, parseMoney } from "../../../shared/money";
 import { settle } from "../store/actions";
 import { type GroupView, groupView, memberName, say } from "../store/state";
-import { Btn, Empty, Field, Meter, Money, Rule, Sheet, Top } from "./components";
+import { Band, Btn, Empty, Field, Meter, Money, Rule, Sheet, Status } from "./components";
 import { GroupPending, useGroup } from "./loading";
+import { groupHue } from "./look";
 import { link, navigate, scrollRef } from "./router";
 
 /** upi://pay link. Every value is percent-encoded; the amount uses a dot and two decimals. */
@@ -28,8 +29,8 @@ export function SettleScreen({ gid }: { gid: string }) {
   const mineFirst = [...v.payments].sort((a, b) => Number(b.from === me || b.to === me) - Number(a.from === me || a.to === me));
   return (
     <div class="screen">
-      <Top title="settle up" backTo={`/g/${gid}`} />
-      <main class="scroll" ref={scrollRef}>
+      <main class="scroll banded" ref={scrollRef}>
+        <Band hue={groupHue(gid)} path={`~/groups/${v.group.name}/`} title="settle up" backTo={`/g/${gid}`} right={<Status />} />
         <Rule label="suggested" />
         {mineFirst.length === 0 && <Empty art={"  \\o/"}>everyone is square.</Empty>}
         {mineFirst.map((p) => (
