@@ -18,7 +18,7 @@ const eidOf = (op: Op) => ("eid" in op ? op.eid : null);
  * Returns the entry to keep (possibly changed), or "drop" when a create and delete cancel out.
  * Entries that were ever sent (attempts > 0) are never touched: the server may have applied them.
  */
-export function merge(prev: OutboxEntry, next: Op): OutboxEntry | "drop" | null {
+function merge(prev: OutboxEntry, next: Op): OutboxEntry | "drop" | null {
   if (prev.attempts > 0) return null;
   const p = prev.op;
   if (p.t === "expense.create" && next.t === "expense.update") {
@@ -35,7 +35,7 @@ export function merge(prev: OutboxEntry, next: Op): OutboxEntry | "drop" | null 
   return null;
 }
 
-export async function enqueue(tx: Awaited<ReturnType<typeof rw>>, op: Op) {
+async function enqueue(tx: Awaited<ReturnType<typeof rw>>, op: Op) {
   const box = tx.objectStore("outbox");
   const eid = eidOf(op);
   if (eid) {

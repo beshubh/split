@@ -1,7 +1,7 @@
 import type { AppUser, Group, Member } from "../../../shared/api";
 
 /** Someone on the app (added with their account), or a name from your other groups (added as a name). */
-export type Suggestion = { kind: "user"; id: string; name: string; email: string } | { kind: "name"; name: string };
+type Suggestion = { kind: "user"; id: string; name: string; email: string } | { kind: "name"; name: string };
 
 const key = (s: string) => s.trim().toLowerCase();
 

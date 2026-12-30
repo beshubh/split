@@ -349,7 +349,7 @@ export function ActivityScreen({ gid }: { gid: string }) {
  * On iPhone an invite link opens in Safari, but the home-screen app has its own storage and sign-in.
  * So Safari shows the code to type into the app.
  */
-export function IosCode({ code }: { code: string | null }) {
+function IosCode({ code }: { code: string | null }) {
   if (!code || !isIos || standalone) return null;
   return (
     <div class="card" style={{ margin: "16px 0" }}>

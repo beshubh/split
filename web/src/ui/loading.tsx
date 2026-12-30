@@ -8,7 +8,7 @@ import { syncNow } from "../store/sync";
 import { Btn, Empty, Top } from "./components";
 import { Missing } from "./Group";
 
-export type GroupState = "ready" | "loading" | "missing" | "offline";
+type GroupState = "ready" | "loading" | "missing" | "offline";
 
 export function useGroup(gid: string): { v: GroupView | null; state: GroupState } {
   const v = groupView(gid).value;

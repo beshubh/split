@@ -9,7 +9,7 @@ import { settlementShares, toShares } from "../../../shared/splits";
 import { addExpense, deleteExpense, editExpense, type ExpenseDraft, findExpense, today } from "../store/actions";
 import { fxLatest, ratesFor } from "../store/fx";
 import { groupView, type GroupView, memberName } from "../store/state";
-import { Btn, Field, Money, Pane, Sheet } from "./components";
+import { Btn, Field, Pane, Sheet } from "./components";
 import { CurrencyPicker } from "./CurrencyPicker";
 import { dayLabel, guessCategory } from "./format";
 import { groupHue } from "./look";

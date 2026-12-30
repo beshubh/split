@@ -8,7 +8,7 @@ import { settlementShares } from "../../../shared/splits";
 import { api } from "./api";
 import { commit } from "./commit";
 import type { Change } from "./local";
-import { expenses, groups, type LocalExpense, me, members, say } from "./state";
+import { expenses, groups, type LocalExpense, me, members } from "./state";
 
 export type ExpenseDraft = Omit<ExpenseWrite, "mutation_id" | "id" | "base_version">;
 

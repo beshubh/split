@@ -24,7 +24,7 @@ export interface Conflict {
   at: number;
 }
 
-export type NetState = "idle" | "syncing" | "offline" | "error" | "signed-out";
+type NetState = "idle" | "syncing" | "offline" | "error" | "signed-out";
 
 export const me = signal<Me | null>(null);
 export const groups = signal<Record<string, Group>>({});

@@ -24,14 +24,14 @@ const USERS_PER_RUN = 40;
 /** Lines in one digest before "and N more". */
 const MAX_LINES = 30;
 
-export interface EmailEnv {
+interface EmailEnv {
   DB: D1Database;
   RESEND_API_KEY?: string;
   GOOGLE_CLIENT_SECRET?: string;
   ADMIN_EMAILS?: string;
 }
 
-export interface Email {
+interface Email {
   to: string;
   subject: string;
   text: string;
@@ -41,7 +41,7 @@ export interface Email {
 
 // ---------- the queued events ----------
 
-export interface MemberAddPayload {
+interface MemberAddPayload {
   actor: string;
   group: string;
 }
@@ -138,7 +138,7 @@ export function digestSubject(items: DigestItem[]): string {
   return `split: ${items.length} new updates`;
 }
 
-export const groupUrl = (groupId: string) => `${APP_URL}/g/${encodeURIComponent(groupId)}`;
+const groupUrl = (groupId: string) => `${APP_URL}/g/${encodeURIComponent(groupId)}`;
 
 /** One digest: the person's events, oldest first, grouped by group in the order they happened. */
 export function renderDigest(to: { email: string }, items: DigestItem[], unsubscribeUrl: string): Email {
@@ -248,7 +248,7 @@ export function unsubscribePage(state: "invalid" | "confirm" | "done", userId = 
 const redact = (s: string, key: string) => (key ? s.split(key).join("[redacted]") : s).slice(0, 300);
 
 /** POSTs one email to Resend. Never throws; the error never contains the key. `busy`: Resend's rate limit (429). */
-export async function sendEmail(
+async function sendEmail(
   key: string,
   email: Email,
   idempotencyKey: string,
@@ -277,7 +277,7 @@ export async function sendInvite(env: EmailEnv, to: string, by: { name: string; 
   return r.ok;
 }
 
-export interface FlushResult {
+interface FlushResult {
   /** Digests Resend accepted. */
   sent: number;
   /** Digests that failed and will be retried (until MAX_ATTEMPTS). */

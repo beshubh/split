@@ -310,7 +310,7 @@ export function Sheet(p: {
   );
 }
 
-export const LOGO = ["┌─┐┌─┐┬  ┬┌┬┐", "└─┐├─┘│  │ │ ", "└─┘┴  ┴─┘┴ ┴ "].join("\n");
+const LOGO = ["┌─┐┌─┐┬  ┬┌┬┐", "└─┐├─┘│  │ │ ", "└─┘┴  ┴─┘┴ ┴ "].join("\n");
 
 export function Logo() {
   return (

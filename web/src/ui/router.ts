@@ -21,9 +21,9 @@ export type Route =
   | { s: "activity"; gid: string }
   | { s: "missing" };
 
-export type StackEntry = { key: string; route: Route; depth: number };
+type StackEntry = { key: string; route: Route; depth: number };
 
-export type NavAnim = {
+type NavAnim = {
   dir: "forward" | "back";
   fromKey: string;
   toKey: string;
@@ -41,7 +41,7 @@ function safeDecode(v: string): string {
   }
 }
 
-export function parse(path: string): Route {
+function parse(path: string): Route {
   const p = path.split("?")[0]!.split("/").filter(Boolean);
   const [a, b, c, d, e] = p;
   if (!a) return { s: "home" };

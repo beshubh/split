@@ -9,7 +9,7 @@ import { groupHue } from "./look";
 import { link, navigate, scrollRef } from "./router";
 
 /** upi://pay link. Every value is percent-encoded; the amount uses a dot and two decimals. */
-export function upiLink(p: { pa: string; pn: string; amount: number; note: string }): string {
+function upiLink(p: { pa: string; pn: string; amount: number; note: string }): string {
   const q = [
     `pa=${encodeURIComponent(p.pa)}`,
     `pn=${encodeURIComponent(p.pn)}`,

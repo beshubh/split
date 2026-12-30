@@ -28,7 +28,7 @@ interface Schema extends DBSchema {
   meta: { key: string; value: unknown };
 }
 
-export type Store = "groups" | "members" | "expenses" | "outbox" | "conflicts" | "meta";
+type Store = "groups" | "members" | "expenses" | "outbox" | "conflicts" | "meta";
 export const ALL: Store[] = ["groups", "members", "expenses", "outbox", "conflicts", "meta"];
 const NAME = `${APP_NAME}-v1`;
 

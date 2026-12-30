@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatMoney } from "../../../shared/money";
-import { groupView, type GroupView, type LocalExpense, memberName } from "../store/state";
+import { type GroupView, type LocalExpense, memberName } from "../store/state";
 import { Band, Btn, Empty, Money, Rule, Status, Top } from "./components";
 import { dayLabel } from "./format";
 import { holdKeyboard } from "./keyboard";

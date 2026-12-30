@@ -39,7 +39,7 @@ export const isLocalHost = (url: string) => {
 
 const secure = (c: Context) => new URL(c.req.url).protocol === "https:";
 
-export async function startSession(c: Context<Env>, userId: string) {
+async function startSession(c: Context<Env>, userId: string) {
   const token = randomToken(32);
   const now = Date.now();
   await db.createSession(c.env.DB, await sha256hex(token), userId, now, now + SESSION_DAYS * 864e5);

@@ -194,7 +194,7 @@ export async function groupForUser(db: DB, groupId: string, userId: string): Pro
     .first<Group>();
 }
 
-export async function myGroups(db: DB, userId: string): Promise<Group[]> {
+async function myGroups(db: DB, userId: string): Promise<Group[]> {
   const { results } = await db
     .prepare(`SELECT ${GROUP_COLS} FROM members m JOIN groups g ON g.id = m.group_id WHERE m.user_id = ?1 AND m.removed_at IS NULL`)
     .bind(userId)
@@ -378,7 +378,7 @@ export async function invitePreview(db: DB, code: string, userId: string): Promi
   };
 }
 
-export interface JoinArgs {
+interface JoinArgs {
   mutationId: string;
   userId: string;
   groupId: string;
@@ -466,7 +466,7 @@ export async function expenseById(db: DB, id: string): Promise<Expense | null> {
   return r ? toExpense(r) : null;
 }
 
-export interface WriteContext {
+interface WriteContext {
   /** The caller's active member row in the group, or null. */
   me: string | null;
   /** Active member ids in the group. */
@@ -741,7 +741,7 @@ export async function unsubscribe(db: DB, userId: string) {
 
 // ---------- exchange rates ----------
 
-export interface FxRow {
+interface FxRow {
   date: string;
   rates_json: string;
   fetched_at: number;
@@ -797,7 +797,7 @@ const EXPENSES_PAGE_JSON = `SELECT json_group_array(json(obj) ORDER BY version) 
   FROM (SELECT e.version, ${EXPENSE_JSON} AS obj FROM expenses e
          WHERE e.group_id = ?1 AND e.version > ?2 ORDER BY e.version LIMIT ?3)`;
 
-export interface SyncResult {
+interface SyncResult {
   /** Each entry is one serialised GroupDelta. */
   groupsJson: string[];
   gone: string[];
@@ -884,7 +884,7 @@ export async function oauthClient(db: DB, clientId: string): Promise<OAuthClient
   return { client_id: r.client_id, client_name: r.client_name, redirect_uris: Array.isArray(uris) ? uris.filter((u): u is string => typeof u === "string") : [] };
 }
 
-export interface AuthCode {
+interface AuthCode {
   code_hash: string;
   client_id: string;
   user_id: string;
@@ -927,7 +927,7 @@ export async function consumeAuthCode(db: DB, codeHash: string, admins: string[]
   return r && { ...r, allowed: r.allowed > 0 };
 }
 
-export interface NewTokens {
+interface NewTokens {
   id: string;
   client_id: string;
   user_id: string;
@@ -991,7 +991,7 @@ export async function touchGrant(db: DB, id: string, now: number, staleBefore: n
   await db.prepare(`UPDATE oauth_tokens SET last_used_at = ?2 WHERE id = ?1 AND last_used_at < ?3`).bind(id, now, staleBefore).run();
 }
 
-export interface RefreshGrant {
+interface RefreshGrant {
   id: string;
   client_id: string;
   user_id: string;
@@ -1076,7 +1076,7 @@ export interface MemberRef {
   removed_at: number | null;
 }
 
-export interface GroupOverview {
+interface GroupOverview {
   id: string;
   name: string;
   currency: string;
@@ -1134,7 +1134,7 @@ export async function groupLedger(db: DB, groupId: string): Promise<{ members: M
   return { members: ms!.results as MemberRef[], balances };
 }
 
-export interface ExpenseFilter {
+interface ExpenseFilter {
   /** Inclusive YYYY-MM-DD bounds on spent_on. */
   after: string | null;
   before: string | null;
@@ -1171,7 +1171,7 @@ export async function findExpenses(db: DB, groupId: string, f: ExpenseFilter): P
 
 export type SummaryBy = "category" | "member" | "month";
 
-export interface SpendingRow {
+interface SpendingRow {
   /** A category, a member id, or YYYY-MM. */
   key: string;
   count: number;
@@ -1181,7 +1181,7 @@ export interface SpendingRow {
   paid?: number;
 }
 
-export interface SpendingSummary {
+interface SpendingSummary {
   count: number;
   total: number;
   /** The caller's own paid and owed across the same expenses. */

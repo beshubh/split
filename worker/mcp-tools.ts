@@ -162,7 +162,7 @@ function parseSplitInput(s: string): Partial<SplitInputV1> | null {
   }
 }
 
-export function expenseOut(e: Expense, names: Names, cur: string, me: string) {
+function expenseOut(e: Expense, names: Names, cur: string, me: string) {
   const ref = (id: string) => ({ member_id: id, name: nameIn(names, id) });
   const mine = e.shares.find((s) => s.member_id === me);
   const net = (mine?.paid ?? 0) - (mine?.owed ?? 0);

@@ -19,8 +19,8 @@ import * as db from "./db";
 type Env = { Bindings: CloudflareBindings };
 type C = Context<Env>;
 
-export const SCOPES = ["read", "read_write"] as const satisfies readonly OAuthScope[];
-export const ACCESS_TTL_S = 3600;
+const SCOPES = ["read", "read_write"] as const satisfies readonly OAuthScope[];
+const ACCESS_TTL_S = 3600;
 const REFRESH_TTL_MS = 90 * 864e5;
 const CODE_TTL_MS = 60_000;
 const CSRF_COOKIE = "oauth_csrf";
@@ -36,7 +36,7 @@ const CLIENT_IDLE_MS = 30 * 864e5;
 const MAX_IDLE_CLIENTS = 500;
 const MAX_GRANTS_PER_USER = 25;
 
-export const originOf = (c: Context) => new URL(c.req.url).origin;
+const originOf = (c: Context) => new URL(c.req.url).origin;
 export const resourceOf = (c: Context) => `${originOf(c)}/mcp`;
 export const resourceMetadataOf = (c: Context) => `${originOf(c)}/.well-known/oauth-protected-resource`;
 /** The localhost dev login is on, so the accounts it made count as people who may sign in. */
@@ -45,7 +45,7 @@ const secure = (c: Context) => new URL(c.req.url).protocol === "https:";
 const sha = sha256hex;
 
 /** May this user sign in right now? Admins, the allowlist, or a dev account while dev login is on. */
-export async function userMayEnter(c: C, userId: string): Promise<boolean> {
+async function userMayEnter(c: C, userId: string): Promise<boolean> {
   return (await db.appUsers(c.env.DB, adminEmails(c.env), devLogin(c.env, c.req.url), userId)).length > 0;
 }
 
@@ -92,7 +92,7 @@ export function redirectUriProblem(v: unknown): string | null {
 }
 
 /** The registered name, tidied; the default when none is given. */
-export function clientName(v: unknown): { ok: true; value: string } | { ok: false; error: string } {
+function clientName(v: unknown): { ok: true; value: string } | { ok: false; error: string } {
   if (v === undefined || v === null) return { ok: true, value: DEFAULT_CLIENT_NAME };
   if (typeof v !== "string") return { ok: false, error: "client_name must be text" };
   const r = cleanText(v, CLIENT_NAME_MAX);
@@ -481,7 +481,7 @@ const PAGE_HEADERS = {
 
 const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 /** For text and for attribute values (always double-quoted). */
-export const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ESC[ch]!);
+const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ESC[ch]!);
 
 /** The look of /privacy: the app's mono font and colours, dark or light. */
 function page(title: string, body: string): string {
@@ -550,7 +550,7 @@ function destination(uri: string): string {
   }
 }
 
-export function consentPage(req: AuthRequest, user: Me, csrf: string): string {
+function consentPage(req: AuthRequest, user: Me, csrf: string): string {
   const hidden: [string, string | null][] = [
     ["client_id", req.client.client_id],
     ["redirect_uri", req.redirect_uri],
