@@ -37,8 +37,8 @@ export default defineConfig({
         // The app shell: everything needed to open with no network.
         globPatterns: ["**/*.{js,css,html,woff2,png,webmanifest}"],
         navigateFallback: "/index.html",
-        // API calls (and the OAuth redirects under it) always go to the network.
-        navigateFallbackDenylist: [/^\/api\//],
+        // API calls, OAuth redirects, and the server-rendered privacy page always go to the Worker.
+        navigateFallbackDenylist: [/^\/api\//, /^\/privacy\/?$/],
         cleanupOutdatedCaches: true,
         clientsClaim: false,
         skipWaiting: false,

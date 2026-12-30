@@ -576,6 +576,9 @@ export function LoginScreen({ next }: { next: string }) {
               {notInvited ? "try another google account" : "sign in with google"}
             </Btn>
           </div>
+          <p class="dim" style={{ marginTop: "20px" }}>
+            <a href="/privacy">privacy policy</a>
+          </p>
           {local && (
             <form
               style={{ marginTop: "32px" }}

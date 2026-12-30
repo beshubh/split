@@ -10,15 +10,16 @@ import { auth } from "./auth";
 import { newInviteCode, sha256hex } from "./crypto";
 import * as db from "./db";
 import { ApiError, badRequest, notFound } from "./errors";
+import { PRIVACY_HTML } from "./privacy";
 
 type AppEnv = { Bindings: CloudflareBindings; Variables: { user: Me } };
 type C = Context<AppEnv>;
 
 const MAX_BODY = 64 * 1024;
 
-const app = new Hono<AppEnv>().basePath("/api");
+const root = new Hono<AppEnv>();
 
-app.onError((err, c) => {
+root.onError((err, c) => {
   if (err instanceof ApiError) {
     const body: ApiErrorBody = { error: { code: err.code, message: err.message } };
     if (err.current !== undefined) body.error.current = err.current;
@@ -27,6 +28,18 @@ app.onError((err, c) => {
   console.error(err);
   return c.json({ error: { code: "internal", message: "something went wrong" } } satisfies ApiErrorBody, 500);
 });
+
+const privacyHeaders = {
+  "Cache-Control": "public, max-age=3600",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "same-origin",
+  "X-Frame-Options": "DENY",
+};
+
+root.get("/privacy", (c) => c.html(PRIVACY_HTML, 200, privacyHeaders));
+root.get("/privacy/", (c) => c.html(PRIVACY_HTML, 200, privacyHeaders));
+
+const app = new Hono<AppEnv>();
 
 app.use("*", async (c, next) => {
   await next();
@@ -393,4 +406,6 @@ app.all("*", () => {
   throw notFound("no such route");
 });
 
-export default app;
+root.route("/api", app);
+
+export default root;
