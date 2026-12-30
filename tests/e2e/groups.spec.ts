@@ -81,8 +81,10 @@ test("leave a group once settled; not before", async ({ browser }) => {
   await b.reload();
   await expect(b.locator(".hero")).toContainText("you owe");
   await b.goto(`/g/${gid}/info`);
-  // Leave is there, but switched off until Bo is square.
-  await expect(b.getByRole("button", { name: "leave group: settle up first" })).toBeDisabled();
+  // Tapping leave says why not, and offers the way out.
+  await btn(b, "leave group").click();
+  await expect(b.locator(".leave-why")).toContainText("you owe ₹50.00 in flat. settle up before you leave.");
+  await expect(b.locator(".leave-why .btn", { hasText: "settle up" })).toHaveAttribute("href", `/g/${gid}/settle`);
 
   // Bo pays back, then leaves.
   await b.goto(`/g/${gid}/settle`);
@@ -90,7 +92,10 @@ test("leave a group once settled; not before", async ({ browser }) => {
   await btn(b, "record payment").click();
   await waitIdle(b);
   await b.goto(`/g/${gid}/info`);
-  await btn(b, "leave").click();
+  // Square now: the first tap asks, the second leaves.
+  await btn(b, "leave group").click();
+  await expect(b).toHaveURL(new RegExp(`/g/${gid}/info$`));
+  await btn(b, "yes, leave flat").click();
   await expect(b).toHaveURL(/\/$/);
   await expect(b.locator(".row", { hasText: "flat" })).toHaveCount(0);
   await waitIdle(b);
@@ -141,7 +146,8 @@ test("leave and rejoin: the same member comes back, with their history", async (
   const before = (await serverGroup(b, gid))!.members.find((m) => m.name === "bo")!.id;
 
   await b.goto(`/g/${gid}/info`);
-  await btn(b, "leave").click();
+  await btn(b, "leave group").click();
+  await btn(b, "yes, leave").click();
   await waitIdle(b);
   await join(b, code);
   await expect(b.locator(".entry", { hasText: "bo's snack" })).toBeVisible();

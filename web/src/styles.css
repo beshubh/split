@@ -1655,6 +1655,27 @@ p {
 .btn.mrow.neg-row {
   color: var(--neg);
 }
+.btn.mrow.neg-row.armed,
+.btn.mrow.neg-row.armed:hover,
+.btn.mrow.neg-row.armed:active {
+  background: var(--neg);
+  color: var(--bg);
+  font-weight: 700;
+}
+.leave-why {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 8px 4px;
+  padding: 12px;
+  border: 1px solid var(--neg);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 20px;
+}
+.leave-why > span {
+  flex: 1;
+}
 .btn.mrow:disabled {
   opacity: 1;
   color: var(--dim);

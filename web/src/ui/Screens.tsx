@@ -34,6 +34,7 @@ export function InfoScreen({ gid }: { gid: string }) {
   const [err, setErr] = useState("");
   const [showCode, setShowCode] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [leave, setLeave] = useState<"blocked" | "confirm" | null>(null);
   if (!v) return <GroupPending state={state} />;
   const g = v.group;
   const cur = g.currency;
@@ -193,17 +194,31 @@ export function InfoScreen({ gid }: { gid: string }) {
           </Btn>
           <Btn
             class="mrow neg-row"
-            disabled={v.mine !== 0}
-            label={v.mine !== 0 ? "leave group: settle up first" : undefined}
+            armed={leave === "confirm"}
+            expanded={v.mine !== 0 ? leave === "blocked" : undefined}
             onClick={() => {
+              if (v.mine !== 0) return setLeave(leave === "blocked" ? null : "blocked");
+              if (leave !== "confirm") return setLeave("confirm");
               removeMember(gid, g.my_member_id);
               navigate("/", { replace: true, back: true });
             }}
           >
-            <span>leave group</span>
-            <span class="v">{v.mine !== 0 ? "settle up first" : ""}</span>
+            <span>{leave === "confirm" ? `yes, leave ${g.name}` : "leave group"}</span>
+            <span class="v" />
             <span class="chev" />
           </Btn>
+          {leave === "blocked" && (
+            <div class="leave-why" role="status">
+              <span>
+                {v.mine < 0 ? "you owe " : "you're owed "}
+                <Money v={Math.abs(v.mine)} cur={cur} />
+                {` in ${g.name}. settle up before you leave.`}
+              </span>
+              <Btn primary href={`/g/${gid}/settle`}>
+                settle up
+              </Btn>
+            </div>
+          )}
         </nav>
       </main>
     </div>
