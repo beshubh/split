@@ -59,6 +59,12 @@ each("POST /groups/:id/expenses", async (c) => {
   expect((await c.req("POST", `/groups/${g.id}/expenses`, expenseBody(g.my_member_id, [g.my_member_id]))).status).toBe(404);
 });
 
+each("POST /groups/:id/expenses (replaying the owner's mutation id)", async (c) => {
+  const r = await c.req("POST", `/groups/${g.id}/expenses`, body);
+  expect(r.status).toBe(404);
+  expect(JSON.stringify(r.body)).not.toContain("dinner");
+});
+
 each("PUT /expenses/:id", async (c) => {
   const r = await c.req("PUT", `/expenses/${e.id}`, { ...body, mutation_id: uuidv7(), description: "pwned", base_version: e.version });
   expect(r.status).toBe(404);

@@ -43,6 +43,17 @@ describe("expenses", () => {
     expect(u2.body.version).toBe(u1.body.version);
   });
 
+  it("replaying a create against another group is refused", async () => {
+    const a = await user();
+    const g1 = await newGroup(a);
+    const g2 = await newGroup(a, "other");
+    const body = expenseBody(g1.my_member_id, [g1.my_member_id]);
+    await addExpense(a, g1.id, body);
+    const r = await a.req("POST", `/groups/${g2.id}/expenses`, { ...body, shares: [{ member_id: g2.my_member_id, paid: 900, owed: 900 }] });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("duplicate_mutation");
+  });
+
   it("someone else's mutation id is refused", async () => {
     const a = await user();
     const b = await user();
@@ -146,8 +157,11 @@ describe("expenses", () => {
     for (let i = 0; i < 55; i++) await addExpense(a, g.id, expenseBody(g.my_member_id, [g.my_member_id], 100 + i));
     const p1 = await a.req<{ items: Activity[]; next_before: number }>("GET", `/groups/${g.id}/activity`);
     expect(p1.body.items.length).toBe(50);
-    const p2 = await a.req<{ items: Activity[] }>("GET", `/groups/${g.id}/activity?before=${p1.body.next_before}`);
+    expect(p1.body.next_before).not.toBeNull();
+    const p2 = await a.req<{ items: Activity[]; next_before: number | null }>("GET", `/groups/${g.id}/activity?before=${p1.body.next_before}`);
     expect(p2.body.items.length).toBeGreaterThan(0);
+    expect(p2.body.items.length).toBeLessThan(50);
     expect(p2.body.items.every((x) => x.created_at < p1.body.next_before)).toBe(true);
+    expect(p2.body.next_before).toBeNull();
   });
 });

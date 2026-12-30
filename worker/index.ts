@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { getCookie } from "hono/cookie";
-import type { ApiErrorBody, Expense, Group, Me, Member } from "../shared/api";
-import { SESSION_COOKIE } from "../shared/constants";
+import type { ApiErrorBody, Expense, Group, Me } from "../shared/api";
+import { ACTIVITY_PAGE, SESSION_COOKIE } from "../shared/constants";
 import { isUuid, uuidv7 } from "../shared/id";
 import { normalizeInvite } from "../shared/invite";
 import * as rules from "../shared/rules";
@@ -194,7 +194,8 @@ app.post("/groups/:id/members", async (c) => {
     Date.now(),
   );
   if (!done && !(await replayed(c, mutationId))) throw new ApiError(409, "group_full", "the group is full or that id is taken");
-  const m: Partial<Member> = { id: body.id, group_id: g.id, name };
+  const m = await db.memberById(c.env.DB, body.id, g.id);
+  if (!m) throw new ApiError(409, "duplicate_mutation", "that mutation id was already used");
   return c.json(m, done ? 201 : 200);
 });
 
@@ -263,7 +264,8 @@ app.post("/invites/:code/join", async (c) => {
 async function expenseRejected(c: C, mutationId: string, expenseId: string, groupId: string): Promise<Response> {
   if (await replayed(c, mutationId)) {
     const cur = await db.expenseById(c.env.DB, expenseId);
-    if (cur) return c.json(cur);
+    if (cur && cur.group_id === groupId) return c.json(cur);
+    throw new ApiError(409, "duplicate_mutation", "that mutation id was already used");
   }
   if (!(await db.groupForUser(c.env.DB, groupId, c.get("user").id))) throw new ApiError(403, "forbidden", "you are no longer in this group");
   throw new ApiError(409, "conflict", "this expense changed since you opened it", await db.expenseById(c.env.DB, expenseId));
@@ -275,11 +277,12 @@ app.post("/groups/:id/expenses", async (c) => {
   const body = await json(c);
   const mutationId = ok(rules.mutationId(body));
   const ctx = await db.writeContext(c.env.DB, { groupId, expenseId: isUuid(body.id) ? body.id : uuidv7(), userId: user.id, mutationId });
-  if (ctx.mutationBy !== null) {
-    if (ctx.mutationBy !== user.id) throw new ApiError(409, "duplicate_mutation", "that mutation id was already used");
-    if (ctx.existing && ctx.me) return c.json(ctx.existing);
-  }
   if (!ctx.me) throw notFound("no such group");
+  if (ctx.mutationBy !== null) {
+    // A replay of our own create in this group returns what's stored; anything else reused the id.
+    if (ctx.mutationBy === user.id && ctx.existing?.group_id === groupId) return c.json(ctx.existing);
+    throw new ApiError(409, "duplicate_mutation", "that mutation id was already used");
+  }
   const w = ok(rules.expenseWrite(body, ctx.active, { needBase: false }));
   if (ctx.existing) throw new ApiError(409, "id_taken", "an expense with that id already exists", ctx.existing.group_id === groupId ? ctx.existing : null);
   const created = await db.createExpense(c.env.DB, user.id, groupId, ctx.me, w, uuidv7(), Date.now());
@@ -339,7 +342,8 @@ app.get("/groups/:id/activity", async (c) => {
   const before = q === undefined ? Number.MAX_SAFE_INTEGER : Number(q);
   if (!rules.isMinor(before)) throw badRequest("before must be a timestamp");
   const items = await db.activity(c.env.DB, g.id, before);
-  return c.json({ items, next_before: items.length ? items[items.length - 1]!.created_at : null });
+  const full = items.length === ACTIVITY_PAGE;
+  return c.json({ items, next_before: full ? items[items.length - 1]!.created_at : null });
 });
 
 app.all("*", () => {

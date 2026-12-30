@@ -68,7 +68,7 @@ interface IdTokenClaims {
 
 function decodeJwtPayload(jwt: string): IdTokenClaims {
   const part = jwt.split(".")[1];
-  if (!part) throw new ApiError(400, "bad_token", "malformed id token");
+  if (!part) throw new Error("malformed id token");
   const b64 = part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=");
   const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
   return JSON.parse(new TextDecoder().decode(bytes)) as IdTokenClaims;
@@ -82,7 +82,7 @@ const displayName = (name: string | undefined, email: string) => {
 export const auth = new Hono<Env>();
 
 auth.get("/google", async (c) => {
-  if (!c.env.GOOGLE_CLIENT_ID) throw new ApiError(500, "not_configured", "Google sign-in isn't configured yet");
+  if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET) throw new ApiError(500, "not_configured", "Google sign-in isn't configured yet");
   const tx: OAuthTx = { state: randomToken(16), verifier: randomToken(32), nonce: randomToken(16), next: safeNext(c.req.query("next")) };
   {
     const origin = new URL(c.req.url).origin;
@@ -140,7 +140,12 @@ auth.get("/callback", async (c) => {
   if (!id_token) return c.redirect("/login?error=exchange", 302);
 
   // The token came straight from Google over TLS, so checking the claims is enough.
-  const claims = decodeJwtPayload(id_token);
+  let claims: IdTokenClaims;
+  try {
+    claims = decodeJwtPayload(id_token);
+  } catch {
+    return c.redirect("/login?error=token", 302);
+  }
   const ok =
     GOOGLE_ISSUERS.has(claims.iss ?? "") &&
     claims.aud === c.env.GOOGLE_CLIENT_ID &&
@@ -149,7 +154,7 @@ auth.get("/callback", async (c) => {
     claims.nonce === tx.nonce &&
     typeof claims.sub === "string" &&
     typeof claims.email === "string" &&
-    claims.email_verified !== false;
+    claims.email_verified === true;
   if (!ok) return c.redirect("/login?error=token", 302);
 
   const userId = await db.upsertUser(

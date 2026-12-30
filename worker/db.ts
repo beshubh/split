@@ -8,7 +8,7 @@
  *   3. Write rows stamped with the new group version.
  *   4. Activity.
  */
-import type { Activity, Expense, ExpenseWrite, Group, InvitePreview, Me, Share } from "../shared/api";
+import type { Activity, Expense, ExpenseWrite, Group, InvitePreview, Me, Member, Share } from "../shared/api";
 import { ACTIVITY_PAGE, LIMITS, SYNC_GROUPS_PER_RESPONSE, SYNC_PAGE } from "../shared/constants";
 
 type DB = D1Database;
@@ -189,6 +189,16 @@ export async function addMember(
   );
 }
 
+export async function memberById(db: DB, memberId: string, groupId: string): Promise<Member | null> {
+  return db
+    .prepare(
+      `SELECT m.id, m.group_id, m.user_id, m.name, u.upi_id, m.created_at, m.removed_at
+         FROM members m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?1 AND m.group_id = ?2`,
+    )
+    .bind(memberId, groupId)
+    .first<Member>();
+}
+
 export async function memberBalance(db: DB, memberId: string): Promise<number> {
   const v = await db
     .prepare(
@@ -267,7 +277,15 @@ export async function join(db: DB, a: JoinArgs, now: number): Promise<string | n
   if (existing) {
     // Rejoining: bring the old member row back so their history stays attached.
     const ok = await guarded(db, [
-      mutationStmt(db, a.mutationId, a.userId, `SELECT 1 FROM members WHERE id = ?4 AND removed_at IS NOT NULL`, [existing.id], now),
+      mutationStmt(
+        db,
+        a.mutationId,
+        a.userId,
+        `SELECT 1 FROM members WHERE id = ?4 AND removed_at IS NOT NULL
+            AND (SELECT count(*) FROM members WHERE group_id = ?5 AND removed_at IS NULL) < ${LIMITS.maxMembers}`,
+        [existing.id, a.groupId],
+        now,
+      ),
       bumpStmt(db, a.groupId),
       db.prepare(`UPDATE members SET removed_at = NULL WHERE id = ?1`).bind(existing.id),
       activityStmt(db, a.activityId, a.groupId, existing.id, "member.join", { rejoin: true }, now),

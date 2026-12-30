@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Group, InvitePreview } from "../../shared/api";
+import type { Group, InvitePreview, Member } from "../../shared/api";
 import { uuidv7 } from "../../shared/id";
 import { addExpense, addName, expenseBody, joinGroup, newGroup, syncAll, user } from "./helpers";
 
@@ -51,12 +51,30 @@ describe("members", () => {
     expect(s.groups[0]!.members.find((m) => m.id === rahul)!.removed_at).not.toBeNull();
   });
 
+  it("adding a name returns the full member, also on replay", async () => {
+    const a = await user();
+    const g = await newGroup(a);
+    const body = { mutation_id: uuidv7(), id: uuidv7(), name: "Rahul" };
+    const first = await a.req<Member>("POST", `/groups/${g.id}/members`, body);
+    const again = await a.req<Member>("POST", `/groups/${g.id}/members`, body);
+    expect(first.status).toBe(201);
+    expect(again.status).toBe(200);
+    for (const r of [first, again]) {
+      expect(r.body).toEqual({ id: body.id, group_id: g.id, user_id: null, name: "Rahul", upi_id: null, created_at: expect.any(Number), removed_at: null });
+    }
+  });
+
   it("rejects names that are too long and caps the group at 50", async () => {
     const a = await user();
     const g = await newGroup(a);
     expect((await a.req("POST", `/groups/${g.id}/members`, { mutation_id: uuidv7(), id: uuidv7(), name: "x".repeat(41) })).status).toBe(400);
+    const b = await user();
+    const bm = await joinGroup(b, g);
+    expect((await b.req("DELETE", `/groups/${g.id}/members/${bm}`, { mutation_id: uuidv7() })).status).toBe(200);
     for (let i = 0; i < 49; i++) await addName(a, g.id, `p${i}`);
     expect((await a.req("POST", `/groups/${g.id}/members`, { mutation_id: uuidv7(), id: uuidv7(), name: "one too many" })).status).toBe(409);
+    // A former member can't rejoin past the cap either.
+    expect((await b.req("POST", `/invites/${g.invite_code}/join`, { mutation_id: uuidv7(), member_id: uuidv7() })).status).toBe(409);
   });
 
   it("leaving a group puts it in the gone list", async () => {

@@ -114,12 +114,33 @@ describe("google", () => {
   ] as const) {
     it(`rejects a token with the wrong ${what}`, async () => {
       const { loc, cookie } = await start();
-      const claims = { iss: "https://accounts.google.com", aud: env.GOOGLE_CLIENT_ID, exp: Date.now() / 1000 + 300, nonce: loc.searchParams.get("nonce"), sub: "g-1", email: "g@x.com", ...bad };
+      const claims = { iss: "https://accounts.google.com", aud: env.GOOGLE_CLIENT_ID, exp: Date.now() / 1000 + 300, nonce: loc.searchParams.get("nonce"), sub: "g-1", email: "g@x.com", email_verified: true, ...bad };
       const { r } = await finish(cookie, loc.searchParams.get("state")!, claims);
       expect(r.headers.get("location")).toBe("/login?error=token");
       expect(r.headers.get("set-cookie") ?? "").not.toMatch(/split_sid=[^;]/);
     });
   }
+
+  it("rejects a token without email_verified: true", async () => {
+    const { loc, cookie } = await start();
+    const claims = { iss: "https://accounts.google.com", aud: env.GOOGLE_CLIENT_ID, exp: Date.now() / 1000 + 300, nonce: loc.searchParams.get("nonce"), sub: "g-2", email: "g@x.com" };
+    const { r } = await finish(cookie, loc.searchParams.get("state")!, claims);
+    expect(r.headers.get("location")).toBe("/login?error=token");
+  });
+
+  it("rejects a malformed id token without a 500", async () => {
+    const { loc, cookie } = await start();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ id_token: "not.base64!!!.x" }));
+    const r = await app.fetch(new Request(`${ORIGIN}/api/auth/callback?code=abc&state=${loc.searchParams.get("state")}`, { headers: { Cookie: cookie } }), env);
+    expect(r.status).toBe(302);
+    expect(r.headers.get("location")).toBe("/login?error=token");
+  });
+
+  it("won't start sign-in without both client id and secret", async () => {
+    const r = await app.fetch(new Request(`${ORIGIN}/api/auth/google`), { ...env, GOOGLE_CLIENT_SECRET: "" });
+    expect(r.status).toBe(500);
+    expect(r.headers.get("location")).toBeNull();
+  });
 
   it("rejects a mismatched state", async () => {
     const { cookie } = await start();
