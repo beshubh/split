@@ -5,7 +5,7 @@ import { formatInvite, normalizeInvite } from "../../../shared/invite";
 import { formatMoney } from "../../../shared/money";
 import * as rules from "../../../shared/rules";
 import { addMember, joinInvite, previewInvite, removeMember, rotateInvite, updateGroup, updateMe } from "../store/actions";
-import { cachedActivity, resolveConflict, signOut } from "../store/sync";
+import { cachedActivity, resolveConflict, signOut, syncNow } from "../store/sync";
 import { conflicts, groupView, me, memberName, outboxCount, say } from "../store/state";
 import { Btn, Empty, Field, Logo, Money, Rule, Status, Top } from "./components";
 import { dayLabel } from "./format";
@@ -243,6 +243,25 @@ export function ActivityScreen({ gid }: { gid: string }) {
 
 // ---------- join ----------
 
+/**
+ * On iPhone an invite link opens in Safari, but the home-screen app has its own storage and sign-in.
+ * So Safari shows the code to type into the app.
+ */
+export function IosCode({ code }: { code: string | null }) {
+  if (!code || !isIos || standalone) return null;
+  return (
+    <div class="card" style={{ margin: "16px 0" }}>
+      <p class="dim" style={{ marginTop: 0 }}>
+        added {APP_NAME} to your home screen? it keeps its own sign-in. open it, tap join, and type:
+      </p>
+      <div class="code" aria-label={`invite code ${formatInvite(code).split("").join(" ")}`}>
+        {formatInvite(code)}
+      </div>
+      <Btn onClick={() => void navigator.clipboard?.writeText(formatInvite(code)).then(() => say("code copied"))}>copy code</Btn>
+    </div>
+  );
+}
+
 export function JoinScreen({ code }: { code?: string }) {
   const [typed, setTyped] = useState("");
   const [err, setErr] = useState("");
@@ -270,7 +289,6 @@ export function JoinScreen({ code }: { code?: string }) {
     const r = await joinInvite(normalized, claim);
     setState("idle");
     if (r.ok) {
-      const { syncNow } = await import("../store/sync");
       await syncNow();
       navigate(`/g/${r.data.group_id}`, { replace: true });
     } else setErr(r.message);
@@ -297,6 +315,7 @@ export function JoinScreen({ code }: { code?: string }) {
           <p>
             join <span class="b">{preview.group.name}</span> <span class="dim">· {preview.group.member_count} people</span>
           </p>
+          <IosCode code={normalized} />
           {preview.unclaimed.length > 0 && (
             <>
               <Rule label="are you one of these?" />
@@ -441,6 +460,7 @@ export function LoginScreen({ next }: { next: string }) {
           <Logo />
           <p>split expenses with friends.</p>
           <p class="dim">works offline. settles in the fewest payments.</p>
+          <IosCode code={normalizeInvite(next.match(/^\/join\/([^/?#]+)/)?.[1] ?? "")} />
           {error && (
             <p class="neg" role="alert">
               sign-in didn't finish ({error}). try again.

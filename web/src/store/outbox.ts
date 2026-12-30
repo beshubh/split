@@ -9,6 +9,8 @@ import { api, type ApiResult } from "./api";
 import { rw } from "./idb";
 import type { Op, OutboxEntry } from "./ops";
 import { clearPending, rebuildPending } from "./pending";
+import { addExpense } from "./actions";
+import { commit } from "./commit";
 import { persist } from "./persist";
 import { apply } from "./local";
 import { conflicts, expenses, groups, type LocalExpense, me, net, outboxCount, say } from "./state";
@@ -249,7 +251,6 @@ async function run() {
 export async function settleConflict(id: string, pick: "mine" | "theirs") {
   const c = conflicts.value.find((x) => x.id === id);
   if (!c) return;
-  const { commit } = await import("./commit");
   const local = findLocal(c.group_id, c.id);
   const theirsLive = c.theirs && c.theirs.deleted_at === null ? c.theirs : null;
   const tx = await rw();
@@ -279,7 +280,6 @@ export async function settleConflict(id: string, pick: "mine" | "theirs") {
     if (local) await commit({ expenses: [{ ...local, deleted_at: Date.now(), conflict: false, pending: false }] }, null);
     const g = groups.value[c.group_id];
     if (!g) return;
-    const { addExpense } = await import("./actions");
     addExpense(c.group_id, draft);
   }
 }

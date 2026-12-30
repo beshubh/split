@@ -3,6 +3,7 @@ import { formatMoney } from "../../../shared/money";
 import { groupView, type GroupView, type LocalExpense, memberName } from "../store/state";
 import { Btn, Empty, Money, Rule, Status, Top } from "./components";
 import { dayLabel } from "./format";
+import { holdKeyboard } from "./keyboard";
 import { link, navigate, scrollRef } from "./router";
 
 type Item = { k: "day"; key: string; label: string } | { k: "e"; key: string; e: LocalExpense };
@@ -175,7 +176,14 @@ export function GroupScreen({ gid }: { gid: string }) {
         )}
       </main>
       <nav class="bar-bottom" aria-label="actions">
-        <Btn primary class="end" onClick={() => navigate(`/g/${gid}/add`)}>
+        <Btn
+          primary
+          class="end"
+          onClick={() => {
+            holdKeyboard("decimal");
+            navigate(`/g/${gid}/add`);
+          }}
+        >
           + add
         </Btn>
       </nav>

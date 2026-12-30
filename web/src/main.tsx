@@ -1,6 +1,7 @@
 import { render } from "preact";
 import "./styles.css";
 import { App } from "./ui/App";
+import { route } from "./ui/router";
 
 // iOS only shows :active styles when a touch listener exists.
 document.addEventListener("touchstart", () => undefined, { passive: true });
@@ -25,10 +26,12 @@ async function start() {
     const { loadDemo } = await import("./store/demo");
     loadDemo(params.get("demo") === "big");
   } else {
-    const [{ boot }, { route }] = await Promise.all([import("./store/boot"), import("./ui/router")]);
+    const { boot } = await import("./store/boot");
     await boot(() => ["group", "settle", "info", "activity"].includes(route.value.s));
   }
 }
 
 render(<App />, document.getElementById("app")!);
-void start();
+void start().then(async () => {
+  if (import.meta.env.PROD) (await import("./sw")).startServiceWorker();
+});

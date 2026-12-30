@@ -5,6 +5,7 @@ import { createGroup } from "../store/actions";
 import { everSynced, expenses, groups, groupView, totals } from "../store/state";
 import { Btn, Empty, Field, Money, Rule, Sheet, Status, Top } from "./components";
 import { installHint } from "./install";
+import { holdKeyboard } from "./keyboard";
 import { link, navigate, scrollRef } from "./router";
 
 const lastTouched = (gid: string, fallback: number) => {
@@ -71,7 +72,13 @@ export function Home() {
         )}
       </main>
       <nav class="bar-bottom" aria-label="actions">
-        <Btn primary onClick={() => navigate("/new")}>
+        <Btn
+          primary
+          onClick={() => {
+            holdKeyboard();
+            navigate("/new");
+          }}
+        >
           + group
         </Btn>
         <Btn href="/join">join</Btn>
