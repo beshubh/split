@@ -29,7 +29,7 @@ test("equal split among some of the group", async ({ page }) => {
 test("exact amounts, and a helpful error when they don't add up", async ({ page }) => {
   const gid = await groupWith(page, "trip", ["bo", "cy"]);
   await startExpense(page, "1000", "hotel");
-  await chip(page, "mode-l", "exact amounts").click();
+  await chip(page, "mode-l", "exact").click();
   await page.getByLabel("exact for you").fill("500");
   await page.getByLabel("exact for bo").fill("300");
   await page.getByLabel("exact for cy").fill("100");

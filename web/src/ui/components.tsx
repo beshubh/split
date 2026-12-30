@@ -12,6 +12,10 @@ type BtnProps = {
   onClick?: (e: MouseEvent) => void;
   primary?: boolean;
   danger?: boolean;
+  /** A danger button in its "are you sure?" state: filled instead of outlined. */
+  armed?: boolean;
+  /** No outline: for cancel and other minor actions next to a real button. */
+  quiet?: boolean;
   bare?: boolean;
   class?: string;
   disabled?: boolean;
@@ -20,9 +24,11 @@ type BtnProps = {
   external?: boolean;
 };
 
-/** "[ label ]". Brackets come from CSS, so screen readers hear only the label. */
+/** A key: outlined, filled when primary or armed, unoutlined when quiet. Pressing inverts it. */
 export function Btn(p: BtnProps) {
-  const cls = ["btn", p.primary && "primary", p.danger && "danger", p.bare && "bare", p.class].filter(Boolean).join(" ");
+  const cls = ["btn", p.primary && "primary", p.danger && "danger", p.armed && "armed", p.quiet && "quiet", p.bare && "bare", p.class]
+    .filter(Boolean)
+    .join(" ");
   if (p.href) {
     return (
       <a class={cls} href={p.href} onClick={p.external ? p.onClick : (e) => (p.onClick ? p.onClick(e) : link(e))} aria-label={p.label}>
@@ -160,7 +166,7 @@ export function Top(p: { title: ComponentChildren; backTo?: string; right?: Comp
   return (
     <header class="top">
       {p.backTo !== undefined && (
-        <Btn bare label="back" onClick={() => back(p.backTo!)}>
+        <Btn class="glyph" label="back" onClick={() => back(p.backTo!)}>
           {"<"}
         </Btn>
       )}
@@ -228,8 +234,8 @@ export function Sheet(p: { title: string; parent: string; children: ComponentChi
       <section class={`sheet${closing ? " closing" : ""}`} role="dialog" aria-modal="true" aria-label={p.title}>
         <div class="sheet-head">
           <Rule label={p.title} />
-          <Btn bare label="close" onClick={close}>
-            x
+          <Btn class="glyph" label="close" onClick={close}>
+            ×
           </Btn>
         </div>
         <div class="sheet-body">{p.children}</div>

@@ -100,7 +100,9 @@ export function Home() {
         >
           + group
         </Btn>
-        <Btn href="/join">join</Btn>
+        <Btn quiet href="/join">
+          join
+        </Btn>
       </nav>
     </div>
   );

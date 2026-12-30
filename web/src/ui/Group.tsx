@@ -165,7 +165,7 @@ export function GroupScreen({ gid }: { gid: string }) {
           {!settled && <Money v={Math.abs(v.mine)} cur={cur} class={v.mine > 0 ? "pos" : "neg"} />}
         </div>
         {v.group.archived_at !== null && <p class="dim">archived. still editable; unarchive in [inv].</p>}
-        <div style={{ margin: "0 -8px" }}>
+        <div>
           <Btn href={`/g/${gid}/settle`}>settle up</Btn>
         </div>
         {v.entries.length === 0 ? (

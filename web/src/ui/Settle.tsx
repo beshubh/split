@@ -56,7 +56,7 @@ export function SettleScreen({ gid }: { gid: string }) {
               {(v.bal[m.id] ?? 0) === 0 ? <span class="dim">settled</span> : <Money v={v.bal[m.id] ?? 0} cur={cur} sign />}
             </div>
           ))}
-        <div style={{ margin: "8px -8px" }}>
+        <div style={{ margin: "8px 0" }}>
           <Btn onClick={() => navigate(`/g/${gid}/settle/${me}/-`)}>record another payment</Btn>
         </div>
       </main>
@@ -124,11 +124,12 @@ export function PaySheet({ gid, from, to }: { gid: string; from: string; to: str
           <p class="dim">
             {memberName(v, payer)} → {memberName(v, payee)} <Money v={minor ?? 0} cur={cur} />
           </p>
-          <div style={{ display: "flex", gap: "8px", margin: "0 -8px" }}>
+          <div class="actions">
             <Btn primary onClick={record}>
               yes, record it
             </Btn>
             <Btn
+              quiet
               onClick={() => {
                 sessionStorage.removeItem(PENDING_KEY);
                 setAsking(false);
@@ -173,7 +174,7 @@ export function PaySheet({ gid, from, to }: { gid: string; from: string; to: str
             {err}
           </div>
           {upi && valid && (
-            <div style={{ margin: "0 -8px" }}>
+            <div class="actions">
               <Btn
                 href={upiLink({ pa: upi, pn: payeeMember!.name, amount: minor!, note: `${v.group.name} via ${APP_NAME}` })}
                 external

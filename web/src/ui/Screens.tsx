@@ -55,7 +55,7 @@ export function InfoScreen({ gid }: { gid: string }) {
             <div class="code" aria-label={`invite code ${formatInvite(g.invite_code).split("").join(" ")}`}>
               {formatInvite(g.invite_code)}
             </div>
-            <div style={{ display: "flex", flexWrap: "wrap", margin: "0 -8px" }}>
+            <div class="actions">
               {"share" in navigator && (
                 <Btn
                   primary
@@ -66,7 +66,9 @@ export function InfoScreen({ gid }: { gid: string }) {
               )}
               <Btn onClick={() => copy(link, "link")}>copy link</Btn>
               <Btn onClick={() => copy(formatInvite(g.invite_code), "code")}>copy code</Btn>
-              <Btn onClick={() => rotateInvite(gid)}>new code</Btn>
+              <Btn quiet onClick={() => rotateInvite(gid)}>
+                new code
+              </Btn>
             </div>
           </>
         ) : (
@@ -130,7 +132,7 @@ export function InfoScreen({ gid }: { gid: string }) {
             </Btn>
           </form>
         )}
-        <div style={{ display: "flex", flexWrap: "wrap", margin: "0 -8px" }}>
+        <div class="actions">
           <Btn href={`/g/${gid}/activity`}>history</Btn>
           <Btn onClick={() => updateGroup(gid, { archived: g.archived_at === null })}>{g.archived_at === null ? "archive" : "unarchive"}</Btn>
           {v.mine === 0 && (
@@ -281,8 +283,11 @@ function SignedInAs({ back }: { back: string }) {
           {pending} change{pending > 1 ? "s haven't" : " hasn't"} synced. switching accounts deletes {pending > 1 ? "them" : "it"} from this device.
         </p>
       )}
-      <div style={{ margin: "0 -8px" }}>
+      <div>
         <Btn
+          quiet={!warn}
+          danger={warn}
+          armed={warn}
           onClick={() => {
             if (pending > 0 && !warn) return setWarn(true);
             void signOut(back);
@@ -526,7 +531,7 @@ export function MeScreen() {
             {pending} change{pending > 1 ? "s haven't" : " hasn't"} reached the server yet. signing out deletes {pending > 1 ? "them" : "it"} from this device.
           </p>
         )}
-        <Btn danger onClick={out}>
+        <Btn danger armed={confirmOut} onClick={out}>
           {confirmOut ? "sign out anyway" : "sign out"}
         </Btn>
       </main>
@@ -617,7 +622,7 @@ function AccessSection() {
           {list.allowed.map((a) => (
             <div class="kv" key={a.email}>
               <span class="ell">{a.email}</span>
-              <Btn danger={confirm === a.email} disabled={busy} onClick={() => void remove(a.email)}>
+              <Btn danger armed={confirm === a.email} disabled={busy} onClick={() => void remove(a.email)}>
                 {confirm === a.email ? "remove + sign out?" : "remove"}
               </Btn>
             </div>
@@ -680,7 +685,7 @@ export function LoginScreen({ next }: { next: string }) {
               </p>
             )
           )}
-          <div style={{ margin: "24px -8px 0" }}>
+          <div style={{ marginTop: "24px" }}>
             <Btn primary href={`/api/auth/google?next=${encodeURIComponent(next)}`} external>
               {notInvited ? "try another google account" : "sign in with google"}
             </Btn>
@@ -786,7 +791,7 @@ export function ConflictsScreen() {
                 {card("yours", c.mine, "you deleted it")}
                 {card("theirs (on the server)", c.theirs && c.theirs.deleted_at === null ? c.theirs : null, c.theirs ? "they deleted it" : "it isn't on the server")}
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", margin: "8px -8px 0" }}>
+              <div class="actions">
                 <Btn primary onClick={() => resolveConflict(c.id, "mine")}>
                   keep mine
                 </Btn>

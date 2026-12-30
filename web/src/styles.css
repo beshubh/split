@@ -11,13 +11,14 @@
   font-display: swap;
 }
 
-/* Contrast on --bg: fg 15:1, dim 5.6:1, pos 9:1, neg 6.6:1, accent 9:1 (dark). Light: dim 6:1, pos 5.3:1, neg 6:1, accent 5.6:1. */
+/* Contrast on --bg (key outlines 3.2:1 dark, 3.4:1 light): fg 15:1, dim 5.6:1, pos 9:1, neg 6.6:1, accent 9:1 (dark). Light: dim 6:1, pos 5.3:1, neg 6:1, accent 5.6:1. */
 :root {
   --bg: #0f100e;
   --bg2: #171815;
   --fg: #e7e4da;
   --dim: #8f8d85;
   --line: #2b2c28;
+  --key: #66655c; /* key outlines: 3:1 on --bg and --bg2 */
   --accent: #e3b55b;
   --on-accent: #16130b;
   --pos: #6fc68c;
@@ -27,6 +28,7 @@
   --row: 60px;
   --day: 36px;
   --t: 160ms;
+  --spring: cubic-bezier(0.3, 1.6, 0.5, 1);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   color-scheme: dark;
@@ -38,6 +40,7 @@
     --fg: #1c1c1a;
     --dim: #5c5b55;
     --line: #d6d3c8;
+    --key: #888372;
     --accent: #87560a;
     --on-accent: #fff8ea;
     --pos: #1b7139;
@@ -145,9 +148,9 @@ a {
 .top {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 6px;
   min-height: 52px;
-  padding: calc(var(--safe-top) + 10px) calc(var(--pad) - 6px) 4px;
+  padding: calc(var(--safe-top) + 10px) calc(var(--pad) - 4px) 6px;
   flex: none;
   /* Solid, above the scrolling content: nothing shows through under the status bar. */
   position: relative;
@@ -162,20 +165,6 @@ a {
 .top h1 {
   flex: 1 1 auto;
   min-width: 4ch;
-}
-.top .btn {
-  padding-left: 5px;
-  padding-right: 5px;
-}
-.top .btn::before {
-  content: "[";
-}
-.top .btn::after {
-  content: "]";
-}
-.top .btn.bare::before,
-.top .btn.bare::after {
-  content: none;
 }
 .top .status {
   white-space: nowrap;
@@ -192,78 +181,146 @@ a {
   letter-spacing: 0.02em;
 }
 
-/* ---------- buttons: "[ label ]" ---------- */
+/* ---------- keys ----------
+   Outlined keys that invert the instant they're pressed, like a terminal selection, and give a
+   little under the thumb: colour flips in 0 ms, the key dips in 40 ms and springs back on release.
+   Hover only where there's a real pointer. */
 
 .btn {
   appearance: none;
-  background: none;
-  border: 0;
-  padding: 10px 8px;
-  min-height: 44px;
-  min-width: 44px;
-  border-radius: 4px;
-  cursor: pointer;
-  white-space: nowrap;
-  user-select: none;
-  -webkit-user-select: none;
-  touch-action: manipulation;
-  text-decoration: none;
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color 80ms, color 80ms;
-}
-.btn::before {
-  content: "[\00a0";
-  color: var(--dim);
-}
-.btn::after {
-  content: "\00a0]";
-  color: var(--dim);
-}
-.btn.bare::before,
-.btn.bare::after {
-  content: none;
-}
-.btn:active,
-.btn.on {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-.btn:active::before,
-.btn:active::after,
-.btn.on::before,
-.btn.on::after {
-  color: var(--on-accent);
+  gap: 1ch;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--key);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--fg);
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: none;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: transform 260ms var(--spring), background-color 120ms, color 120ms, border-color 120ms;
 }
 .btn.primary {
-  color: var(--accent);
-  font-weight: 700;
-}
-.btn.primary:active {
+  background: var(--accent);
+  border-color: var(--accent);
   color: var(--on-accent);
+}
+/* The primary key ends in the block cursor. */
+.btn.primary::after {
+  content: "";
+  width: 0.6em;
+  height: 1.1em;
+  background: currentColor;
 }
 .btn.danger {
   color: var(--neg);
+  border-color: color-mix(in srgb, var(--neg) 55%, transparent);
+}
+.btn.danger.armed {
+  background: var(--neg);
+  border-color: var(--neg);
+  color: var(--bg);
+}
+.btn.quiet,
+.btn.bare {
+  border-color: transparent;
+  color: var(--dim);
+  font-weight: 400;
+}
+@media (hover: hover) {
+  .btn:hover {
+    border-color: var(--fg);
+    background: color-mix(in srgb, var(--fg) 7%, transparent);
+  }
+  .btn.primary:hover {
+    background: color-mix(in srgb, var(--accent) 84%, var(--fg));
+    border-color: transparent;
+  }
+  .btn.danger:hover {
+    border-color: var(--neg);
+    background: color-mix(in srgb, var(--neg) 10%, transparent);
+  }
+  .btn.danger.armed:hover {
+    background: var(--neg);
+  }
+  .btn.quiet:hover,
+  .btn.bare:hover {
+    border-color: transparent;
+    color: var(--fg);
+  }
+}
+.btn:active,
+.btn.on {
+  background: var(--fg);
+  border-color: var(--fg);
+  color: var(--bg);
+}
+.btn:active {
+  transform: scale(0.95);
+  transition: transform 40ms ease-out, background-color 0ms, color 0ms, border-color 0ms;
+}
+.btn.danger:active {
+  background: var(--neg);
+  border-color: var(--neg);
+  color: var(--bg);
 }
 .btn:disabled {
   opacity: 0.45;
+  border-style: dashed;
   pointer-events: none;
 }
+.btn.primary:disabled {
+  background: transparent;
+  color: var(--accent);
+  border-color: var(--accent);
+}
 .btn:focus-visible,
-.row:focus-visible,
 .pick:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 3px;
+}
+.row:focus-visible,
+.entry:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-.scroll > .btn,
-form > .btn,
-.wrap > .btn,
-.sheet-body > .btn {
-  margin-left: -8px;
+/* Compact keys in bars: 32 px to see, still 44 px to hit. */
+.top .btn,
+.sheet-head .btn,
+.notice .btn {
+  min-height: 32px;
+  min-width: 32px;
+  padding: 0 8px;
 }
-.top .btn.bare + h1 {
-  padding-left: 0;
+.top .btn::before,
+.sheet-head .btn::before,
+.notice .btn::before {
+  content: "";
+  position: absolute;
+  inset: -6px -2px;
+}
+.btn.glyph {
+  padding: 0;
+  font-size: 18px;
+  font-weight: 400;
+}
+.top .btn.glyph + h1 {
+  padding-left: 6px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
 }
 .bar-bottom {
   position: absolute;
@@ -273,7 +330,7 @@ form > .btn,
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px calc(var(--pad) - 8px) calc(8px + var(--safe-bottom));
+  padding: 8px var(--pad) calc(8px + var(--safe-bottom));
   background: linear-gradient(to top, var(--bg) 70%, transparent);
   pointer-events: none;
 }
@@ -282,6 +339,12 @@ form > .btn,
 }
 .bar-bottom .end {
   margin-left: auto;
+}
+.bar-bottom .btn.primary {
+  min-height: 50px;
+  min-width: 50%;
+  justify-content: space-between;
+  padding: 0 16px;
 }
 
 /* ---------- rows ---------- */
@@ -292,9 +355,9 @@ form > .btn,
   align-items: center;
   column-gap: 0;
   min-height: 48px;
-  padding: 0 4px 0 0;
-  margin: 0 -4px;
-  border-radius: 4px;
+  padding: 0 8px;
+  margin: 0 -8px;
+  border-radius: 3px;
   text-decoration: none;
   color: inherit;
   user-select: none;
@@ -305,15 +368,21 @@ form > .btn,
   color: var(--accent);
   visibility: hidden;
 }
-.row:active {
-  background: var(--bg2);
-}
-.row:active .mark,
 .row:focus-visible .mark {
   visibility: visible;
 }
-.row:hover .mark {
-  visibility: visible;
+.row,
+.entry {
+  transition: transform 260ms var(--spring), background-color 120ms, color 120ms;
+}
+@media (hover: hover) {
+  .row:hover,
+  .entry:hover {
+    background: color-mix(in srgb, var(--fg) 6%, transparent);
+  }
+  .row:hover .mark {
+    visibility: visible;
+  }
 }
 
 .hero {
@@ -362,17 +431,14 @@ form > .btn,
   grid-template-rows: 24px 24px;
   align-content: center;
   height: var(--row);
-  margin: 0 -6px;
-  padding: 0 6px;
+  margin: 0 -8px;
+  padding: 0 8px;
   border-radius: 4px;
   text-decoration: none;
   color: inherit;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
-}
-.entry:active {
-  background: var(--bg2);
 }
 .entry .tag {
   color: var(--dim);
@@ -400,6 +466,23 @@ form > .btn,
 }
 .day {
   height: var(--day);
+}
+/* A pressed row inverts whole, at once: everything in it, colours included. */
+.row:active,
+.entry:active {
+  background: var(--fg);
+  transform: scale(0.985);
+  transition: transform 40ms ease-out, background-color 0ms, color 0ms;
+}
+.row:active,
+.row:active *,
+.entry:active,
+.entry:active * {
+  color: var(--bg);
+  transition-duration: 0ms;
+}
+.row:active .mark {
+  visibility: visible;
 }
 .virtual > * {
   position: absolute;
@@ -501,8 +584,8 @@ label.f {
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 4px;
-  margin: 6px -8px 0;
+  gap: 8px;
+  margin: 8px 0 0;
 }
 .chips.row1 {
   flex-wrap: nowrap;
@@ -513,30 +596,63 @@ label.f {
 .chips.row1::-webkit-scrollbar {
   display: none;
 }
+/* Chips: outlined tags; the chosen one is inverted. 36 px to see, 44 px to hit. */
 .pick {
+  position: relative;
   flex: none;
   appearance: none;
-  border: 0;
-  background: none;
-  min-height: 44px;
-  padding: 10px 8px;
-  border-radius: 4px;
-  color: var(--dim);
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--key);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--fg);
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
   touch-action: manipulation;
+  transition: transform 240ms var(--spring), background-color 120ms, color 120ms, border-color 120ms;
 }
-.pick.on {
-  color: var(--fg);
-  font-weight: 700;
+.pick::before {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
 }
-.pick.on::before {
-  content: "▸";
-  color: var(--accent);
+@media (hover: hover) {
+  .pick:hover {
+    border-color: var(--fg);
+    background: color-mix(in srgb, var(--fg) 7%, transparent);
+  }
 }
 .pick:active {
-  background: var(--bg2);
+  background: color-mix(in srgb, var(--fg) 22%, transparent);
+  transform: scale(0.94);
+  transition: transform 40ms ease-out, background-color 0ms, color 0ms, border-color 0ms;
+}
+.pick.on {
+  background: var(--fg);
+  border-color: var(--fg);
+  color: var(--bg);
+  font-weight: 700;
+  z-index: 1;
+}
+/* One joined bar: the split mode. */
+.chips.seg {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+.seg .pick {
+  flex: 1 1 auto;
+  padding: 0 6px;
+  border-radius: 0;
+  margin-left: -1px;
+}
+.seg .pick:first-child {
+  margin-left: 0;
+  border-radius: 3px 0 0 3px;
+}
+.seg .pick:last-child {
+  border-radius: 0 3px 3px 0;
 }
 .summary-line {
   display: flex;
@@ -570,13 +686,32 @@ label.f {
   pointer-events: none;
 }
 .check .box {
-  color: var(--dim);
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--key);
+  border-radius: 2px;
+  font-weight: 700;
+  line-height: 1;
+  transition: background-color 120ms;
+}
+.check:active .box {
+  background: color-mix(in srgb, var(--fg) 22%, transparent);
+  transition-duration: 0ms;
 }
 .check input:checked + .box {
-  color: var(--accent);
+  background: var(--fg);
+  border-color: var(--fg);
+  color: var(--bg);
+}
+.check input:checked + .box::before {
+  content: "×";
 }
 .check input:focus-visible + .box {
-  outline: 2px solid var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: 3px;
 }
 
 /* ---------- sheets ---------- */
@@ -597,8 +732,8 @@ label.f {
   display: flex;
   flex-direction: column;
   background: var(--bg);
-  border-top: 1px solid var(--line);
-  border-radius: 10px 10px 0 0;
+  border-top: 1px solid var(--key);
+  border-radius: 4px 4px 0 0;
   z-index: 11;
   animation: rise var(--t) cubic-bezier(0.2, 0.8, 0.2, 1);
   max-width: 640px;
@@ -613,7 +748,7 @@ label.f {
 .sheet-head {
   display: flex;
   align-items: center;
-  padding: 4px calc(var(--pad) - 8px) 0 var(--pad);
+  padding: 4px var(--pad) 0;
   min-height: 48px;
 }
 .sheet-head .rule {
@@ -641,7 +776,7 @@ label.f {
   gap: 8px;
   justify-content: flex-end;
   align-items: center;
-  padding: 6px calc(var(--pad) - 8px) calc(6px + var(--safe-bottom));
+  padding: 8px var(--pad) calc(8px + var(--safe-bottom));
   border-top: 1px solid var(--line);
   background: var(--bg);
 }
@@ -678,6 +813,9 @@ label.f {
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
+}
+.status:active {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
 }
 .status .dot {
   color: var(--pos);
@@ -720,7 +858,7 @@ pre.ascii.acc {
   display: flex;
   align-items: center;
   gap: 1ch;
-  padding: 0 calc(var(--pad) - 8px) 0 var(--pad);
+  padding: 0 var(--pad);
   background: var(--bg2);
   border-bottom: 1px solid var(--line);
   min-height: 44px;
@@ -843,5 +981,12 @@ html.back::view-transition-new(screen) {
   }
   .field .cursor {
     animation: none;
+  }
+  /* Colour still flips on press; nothing moves. */
+  .btn:active,
+  .pick:active,
+  .row:active,
+  .entry:active {
+    transform: none;
   }
 }

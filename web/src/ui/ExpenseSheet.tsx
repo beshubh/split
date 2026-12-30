@@ -10,11 +10,12 @@ import { Btn, Field, Money, Sheet } from "./components";
 import { dayLabel, guessCategory } from "./format";
 import { back } from "./router";
 
-const MODES: [SplitMode, string][] = [
-  ["equal", "equally"],
-  ["exact", "exact amounts"],
-  ["percent", "percent"],
-  ["shares", "shares"],
+/** [mode, long name for the summary line, short label for the segmented bar]. */
+const MODES: [SplitMode, string, string][] = [
+  ["equal", "equally", "equally"],
+  ["exact", "exact amounts", "exact"],
+  ["percent", "percent", "percent"],
+  ["shares", "shares", "shares"],
 ];
 
 interface SplitInputV1 {
@@ -197,7 +198,7 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
       foot={
         <>
           {eid && !e?.deleted_at && (
-            <Btn danger onClick={remove}>
+            <Btn danger armed={confirmDelete} onClick={remove}>
               {confirmDelete ? "really delete?" : "delete"}
             </Btn>
           )}
@@ -312,8 +313,8 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
                 <label class="f" id="mode-l">
                   split
                 </label>
-                <div class="chips" role="radiogroup" aria-labelledby="mode-l">
-                  {MODES.map(([m, label]) => (
+                <div class="chips seg" role="radiogroup" aria-labelledby="mode-l">
+                  {MODES.map(([m, , label]) => (
                     <button type="button" key={m} role="radio" aria-checked={mode === m} class={`pick${mode === m ? " on" : ""}`} onClick={() => {
                         if (m !== mode) setTyped({});
                         setMode(m);
@@ -330,9 +331,7 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
                       <>
                         <label class="check" key={`c${m.id}`}>
                           <input type="checkbox" checked={on} onChange={() => toggle(m.id)} />
-                          <span class="box" aria-hidden="true">
-                            {on ? "[x]" : "[ ]"}
-                          </span>
+                          <span class="box" aria-hidden="true" />
                           <span class="ell">{memberName(v, m.id)}</span>
                         </label>
                         {mode === "equal" || !on ? (
