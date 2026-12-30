@@ -1,10 +1,11 @@
 import { Hono, type Context } from "hono";
 import { getCookie } from "hono/cookie";
-import type { ApiErrorBody, Expense, Group, Me } from "../shared/api";
+import type { Allowlist, ApiErrorBody, Expense, Group, Me } from "../shared/api";
 import { ACTIVITY_PAGE, SESSION_COOKIE } from "../shared/constants";
 import { isUuid, uuidv7 } from "../shared/id";
 import { normalizeInvite } from "../shared/invite";
 import * as rules from "../shared/rules";
+import { adminEmails, isAdmin } from "./access";
 import { auth } from "./auth";
 import { newInviteCode, sha256hex } from "./crypto";
 import * as db from "./db";
@@ -44,9 +45,50 @@ app.use("*", async (c, next) => {
 
 app.route("/auth", auth);
 
-app.use("*", async (c, next) => {
+/** The signed-in person, or null. `is_admin` is worked out here so every response that returns Me carries it. */
+async function sessionUser(c: C): Promise<Me | null> {
   const token = getCookie(c, SESSION_COOKIE);
   const user = token ? await db.userBySession(c.env.DB, await sha256hex(token), Date.now()) : null;
+  return user && { ...user, is_admin: isAdmin(c.env, user.email) };
+}
+
+// ---------- admin: who may sign in ----------
+// Registered before the general session check: anyone who isn't an admin, signed in or not,
+// gets the same 404 as a route that doesn't exist.
+
+const admin = new Hono<AppEnv>();
+
+admin.use("*", async (c, next) => {
+  const user = await sessionUser(c);
+  if (!user?.is_admin) throw notFound();
+  c.set("user", user);
+  return next();
+});
+
+async function allowlist(c: C): Promise<Allowlist> {
+  return { admins: adminEmails(c.env), allowed: await db.allowedEmails(c.env.DB) };
+}
+
+admin.get("/allowlist", async (c) => c.json(await allowlist(c)));
+
+admin.post("/allowlist", async (c) => {
+  const email = ok(rules.email((await json(c)).email), "email");
+  if (isAdmin(c.env, email)) throw badRequest("that's an admin: admins can always sign in");
+  await db.allowEmail(c.env.DB, email, rules.normalizeEmail(c.get("user").email), Date.now());
+  return c.json(await allowlist(c));
+});
+
+admin.delete("/allowlist/:email", async (c) => {
+  const email = ok(rules.email(c.req.param("email")), "email");
+  if (isAdmin(c.env, email)) throw badRequest("admins can't be removed: they're set in ADMIN_EMAILS");
+  await db.disallowEmail(c.env.DB, email);
+  return c.json(await allowlist(c));
+});
+
+app.route("/admin", admin);
+
+app.use("*", async (c, next) => {
+  const user = await sessionUser(c);
   if (!user) throw new ApiError(401, "unauthenticated", "sign in first");
   c.set("user", user);
   return next();
@@ -121,7 +163,7 @@ app.patch("/me", async (c) => {
   if (body.name !== undefined) patch.name = ok(rules.userName(body.name), "name");
   if (body.upi_id !== undefined) patch.upi_id = ok(rules.upiId(body.upi_id), "upi_id");
   if (!Object.keys(patch).length) throw badRequest("nothing to change");
-  return c.json(await db.updateMe(c.env.DB, c.get("user").id, patch));
+  return c.json({ ...(await db.updateMe(c.env.DB, c.get("user").id, patch)), is_admin: c.get("user").is_admin === true });
 });
 
 // ---------- groups ----------

@@ -8,7 +8,7 @@
  *   3. Write rows stamped with the new group version.
  *   4. Activity.
  */
-import type { Activity, Expense, ExpenseWrite, Group, InvitePreview, Me, Member, Share } from "../shared/api";
+import type { Activity, AllowedEmail, Expense, ExpenseWrite, Group, InvitePreview, Me, Member, Share } from "../shared/api";
 import { ACTIVITY_PAGE, LIMITS, SYNC_GROUPS_PER_RESPONSE, SYNC_PAGE } from "../shared/constants";
 
 type DB = D1Database;
@@ -76,6 +76,29 @@ export async function createSession(db: DB, tokenHash: string, userId: string, n
 
 export async function deleteSession(db: DB, tokenHash: string) {
   await db.prepare(`DELETE FROM sessions WHERE token_hash = ?1`).bind(tokenHash).run();
+}
+
+// ---------- allowlist (emails already trimmed + lowercased) ----------
+
+export async function isAllowedEmail(db: DB, email: string): Promise<boolean> {
+  return (await db.prepare(`SELECT 1 AS x FROM allowed_emails WHERE email = ?1`).bind(email).first()) !== null;
+}
+
+export async function allowedEmails(db: DB): Promise<AllowedEmail[]> {
+  const { results } = await db.prepare(`SELECT email, added_by, created_at FROM allowed_emails ORDER BY email`).all<AllowedEmail>();
+  return results;
+}
+
+export async function allowEmail(db: DB, email: string, addedBy: string, now: number) {
+  await db.prepare(`INSERT INTO allowed_emails (email, added_by, created_at) VALUES (?1, ?2, ?3) ON CONFLICT (email) DO NOTHING`).bind(email, addedBy, now).run();
+}
+
+/** Takes the email off the list and signs that person out everywhere, in one transaction. */
+export async function disallowEmail(db: DB, email: string) {
+  await db.batch([
+    db.prepare(`DELETE FROM allowed_emails WHERE email = ?1`).bind(email),
+    db.prepare(`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE lower(trim(email)) = ?1)`).bind(email),
+  ]);
 }
 
 /** Updates the profile and bumps every group they're in, so other members see it on next sync. */

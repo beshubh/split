@@ -6,6 +6,8 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { Hono } from "hono";
 import { LIMITS, SESSION_COOKIE, SESSION_DAYS } from "../shared/constants";
 import { uuidv7 } from "../shared/id";
+import { normalizeEmail } from "../shared/rules";
+import { mayEnter } from "./access";
 import { randomToken, sha256b64url, sha256hex } from "./crypto";
 import * as db from "./db";
 import { ApiError } from "./errors";
@@ -22,7 +24,9 @@ export function safeNext(v: string | undefined | null): string {
   if (!v || !v.startsWith("/") || v.startsWith("//") || v.startsWith("/\\") || /[\u0000-\u001f]/.test(v)) return "/";
   try {
     const u = new URL(v, "https://x.invalid");
-    return u.origin === "https://x.invalid" ? u.pathname + u.search + u.hash : "/";
+    // Never back to the login screen itself: /login?next=/login would loop.
+    if (u.origin !== "https://x.invalid" || u.pathname.replace(/\/+$/, "") === "/login") return "/";
+    return u.pathname + u.search + u.hash;
   } catch {
     return "/";
   }
@@ -79,6 +83,14 @@ const displayName = (name: string | undefined, email: string) => {
   return n.slice(0, LIMITS.userName);
 };
 
+/** Back to the login screen with what went wrong, keeping where they were going (e.g. an invite link). */
+function toLogin(c: Context<Env>, error: string, next?: string, extra: Record<string, string> = {}) {
+  const q = new URLSearchParams({ error, ...extra });
+  const n = safeNext(next);
+  if (n !== "/") q.set("next", n);
+  return c.redirect(`/login?${q}`, 302);
+}
+
 export const auth = new Hono<Env>();
 
 auth.get("/google", async (c) => {
@@ -119,8 +131,8 @@ auth.get("/callback", async (c) => {
     return c.redirect("/login?error=expired", 302);
   }
   const code = c.req.query("code");
-  if (c.req.query("error") || !code) return c.redirect("/login?error=cancelled", 302);
-  if (!tx.state || c.req.query("state") !== tx.state) return c.redirect("/login?error=state", 302);
+  if (c.req.query("error") || !code) return toLogin(c, "cancelled", tx.next);
+  if (!tx.state || c.req.query("state") !== tx.state) return toLogin(c, "state", tx.next);
 
   const origin = new URL(c.req.url).origin;
   const res = await fetch(GOOGLE_TOKEN, {
@@ -135,16 +147,16 @@ auth.get("/callback", async (c) => {
       code_verifier: tx.verifier,
     }),
   });
-  if (!res.ok) return c.redirect("/login?error=exchange", 302);
+  if (!res.ok) return toLogin(c, "exchange", tx.next);
   const { id_token } = (await res.json()) as { id_token?: string };
-  if (!id_token) return c.redirect("/login?error=exchange", 302);
+  if (!id_token) return toLogin(c, "exchange", tx.next);
 
   // The token came straight from Google over TLS, so checking the claims is enough.
   let claims: IdTokenClaims;
   try {
     claims = decodeJwtPayload(id_token);
   } catch {
-    return c.redirect("/login?error=token", 302);
+    return toLogin(c, "token", tx.next);
   }
   const ok =
     GOOGLE_ISSUERS.has(claims.iss ?? "") &&
@@ -155,7 +167,15 @@ auth.get("/callback", async (c) => {
     typeof claims.sub === "string" &&
     typeof claims.email === "string" &&
     claims.email_verified === true;
-  if (!ok) return c.redirect("/login?error=token", 302);
+  if (!ok) return toLogin(c, "token", tx.next);
+
+  // Invite-only: check before anything is created. Not allowed means no user row and no session.
+  // The login screen names the account and offers another one; `next` survives, so a group invite
+  // link still works after switching accounts.
+  const email = normalizeEmail(claims.email!);
+  if (!(await mayEnter(c.env, email))) {
+    return toLogin(c, "not_invited", tx.next, { email });
+  }
 
   const userId = await db.upsertUser(
     c.env.DB,

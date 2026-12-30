@@ -38,6 +38,23 @@ export function currency(v: unknown): Result<string> {
   return typeof v === "string" && /^[A-Z]{3}$/.test(v) ? { ok: true, value: v } : fail("currency must be a 3-letter code");
 }
 
+/** Emails are compared trimmed and lowercased everywhere (allowlist, admins, sessions). */
+export const normalizeEmail = (s: string) => s.trim().toLowerCase();
+
+/**
+ * Local part: dot-atom characters, no "/" "\\" or controls (it travels in a URL path), no leading,
+ * trailing or doubled dot. Domain: two or more labels of letters, digits and inner hyphens.
+ */
+const EMAIL = /^(?!\.)(?!.*\.\.)[a-z0-9.!#$%&'*+=?^_`{|}~-]{1,64}(?<!\.)@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** An email address for the allowlist: trimmed, lowercased, a plausible shape, at most 254 characters. */
+export function email(v: unknown): Result<string> {
+  if (typeof v !== "string") return fail("expected an email address");
+  const s = normalizeEmail(v);
+  if (s.length > 254 || !EMAIL.test(s)) return fail("that doesn't look like an email address");
+  return { ok: true, value: s };
+}
+
 /** UPI virtual payment address, e.g. name@okbank. Empty string clears it. */
 export function upiId(v: unknown): Result<string | null> {
   if (v === null || v === "") return { ok: true, value: null };

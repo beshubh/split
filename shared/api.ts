@@ -55,6 +55,22 @@ export interface Me {
   email: string;
   name: string;
   upi_id: string | null;
+  /** In ADMIN_EMAILS: may manage who can sign in. */
+  is_admin?: boolean;
+}
+
+export interface AllowedEmail {
+  email: string;
+  /** The admin who added it. */
+  added_by: string | null;
+  created_at: number;
+}
+
+/** GET/POST/DELETE /api/admin/allowlist */
+export interface Allowlist {
+  /** From ADMIN_EMAILS: always allowed, can't be removed. */
+  admins: string[];
+  allowed: AllowedEmail[];
 }
 
 export interface SyncRequest {

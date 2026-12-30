@@ -1,10 +1,11 @@
 import { useEffect, useState } from "preact/hooks";
-import type { Activity, InvitePreview } from "../../../shared/api";
+import type { Activity, Allowlist, InvitePreview } from "../../../shared/api";
 import { APP_NAME } from "../../../shared/constants";
 import { formatInvite, normalizeInvite } from "../../../shared/invite";
 import { formatMoney } from "../../../shared/money";
 import * as rules from "../../../shared/rules";
 import { addMember, joinInvite, previewInvite, removeMember, rotateInvite, updateGroup, updateMe } from "../store/actions";
+import { api } from "../store/api";
 import { cachedActivity, resolveConflict, signOut, syncNow } from "../store/sync";
 import { conflicts, groupView, me, memberName, outboxCount, say } from "../store/state";
 import { Btn, Empty, Field, Logo, Money, Rule, Status, Top } from "./components";
@@ -421,6 +422,7 @@ export function MeScreen() {
             save
           </Btn>
         </form>
+        {user.is_admin && <AccessSection />}
         {!standalone && hint && (
           <>
             <Rule label="install" />
@@ -447,11 +449,97 @@ export function MeScreen() {
   );
 }
 
+/**
+ * Admins only: who can sign in. Talks to the server directly (it needs a connection):
+ * the allowlist isn't part of the offline data.
+ */
+function AccessSection() {
+  const [list, setList] = useState<Allowlist | null>(null);
+  const [email, setEmail] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const failed = (r: { status: number; message: string }) => setErr(r.status === 0 ? "managing access needs a connection." : r.message);
+
+  useEffect(() => {
+    void api<Allowlist>("GET", "/admin/allowlist").then((r) => (r.ok ? setList(r.data) : failed(r)));
+  }, []);
+
+  const allow = async (e: Event) => {
+    e.preventDefault();
+    const v = rules.email(email);
+    if (!v.ok) return setErr(v.error);
+    setBusy(true);
+    const r = await api<Allowlist>("POST", "/admin/allowlist", { email: v.value });
+    setBusy(false);
+    if (!r.ok) return failed(r);
+    setList(r.data);
+    setEmail("");
+    setErr("");
+    say(`${v.value} can sign in now`);
+  };
+
+  const remove = async (address: string) => {
+    if (confirm !== address) return setConfirm(address);
+    setConfirm(null);
+    setBusy(true);
+    const r = await api<Allowlist>("DELETE", `/admin/allowlist/${encodeURIComponent(address)}`);
+    setBusy(false);
+    if (!r.ok) return failed(r);
+    setList(r.data);
+    setErr("");
+    say(`${address} removed and signed out`);
+  };
+
+  return (
+    <section aria-label="access">
+      <Rule label="access" />
+      <p class="dim">only these google accounts can sign in.</p>
+      {list === null ? (
+        !err && <p class="dim">loading…</p>
+      ) : (
+        <div class="access">
+          {list.admins.map((a) => (
+            <div class="kv" key={`admin:${a}`}>
+              <span class="ell">{a}</span>
+              <span class="dim">admin</span>
+            </div>
+          ))}
+          {list.allowed.map((a) => (
+            <div class="kv" key={a.email}>
+              <span class="ell">{a.email}</span>
+              <Btn danger={confirm === a.email} disabled={busy} onClick={() => void remove(a.email)}>
+                {confirm === a.email ? "remove + sign out?" : "remove"}
+              </Btn>
+            </div>
+          ))}
+          {list.allowed.length === 0 && <p class="dim">no one else yet.</p>}
+        </div>
+      )}
+      <form onSubmit={allow}>
+        <label class="f" for="allow">
+          allow a google account
+        </label>
+        <Field id="allow" value={email} placeholder="friend@gmail.com" inputMode="email" autoCapitalize="off" autocomplete="off" spellcheck={false} maxLength={254} enterKeyHint="done" onInput={(e) => setEmail((e.target as HTMLInputElement).value)} />
+        <div class="err" role="alert">
+          {err}
+        </div>
+        <Btn type="submit" disabled={busy}>
+          allow
+        </Btn>
+      </form>
+    </section>
+  );
+}
+
 // ---------- login ----------
 
 export function LoginScreen({ next }: { next: string }) {
   const [devName, setDevName] = useState("");
-  const error = new URLSearchParams(location.search).get("error");
+  const params = new URLSearchParams(location.search);
+  const error = params.get("error");
+  const notInvited = error === "not_invited";
+  const rejected = (params.get("email") ?? "").slice(0, 254);
   const local = ["localhost", "127.0.0.1"].includes(location.hostname);
   return (
     <div class="screen">
@@ -461,14 +549,31 @@ export function LoginScreen({ next }: { next: string }) {
           <p>split expenses with friends.</p>
           <p class="dim">works offline. settles in the fewest payments.</p>
           <IosCode code={normalizeInvite(next.match(/^\/join\/([^/?#]+)/)?.[1] ?? "")} />
-          {error && (
-            <p class="neg" role="alert">
-              sign-in didn't finish ({error}). try again.
-            </p>
+          {notInvited ? (
+            <div role="alert" class="not-invited">
+              <p class="neg">
+                {rejected ? (
+                  <>
+                    <span class="b">{rejected}</span> isn't invited yet.
+                  </>
+                ) : (
+                  "that google account isn't invited yet."
+                )}
+              </p>
+              <p class="dim">
+                {APP_NAME} is invite-only. signed in to more than one google account? pick another one below. or ask whoever invited you to add {rejected || "your email"}.
+              </p>
+            </div>
+          ) : (
+            error && (
+              <p class="neg" role="alert">
+                sign-in didn't finish ({error}). try again.
+              </p>
+            )
           )}
           <div style={{ margin: "24px -8px 0" }}>
             <Btn primary href={`/api/auth/google?next=${encodeURIComponent(next)}`} external>
-              sign in with google
+              {notInvited ? "try another google account" : "sign in with google"}
             </Btn>
           </div>
           {local && (

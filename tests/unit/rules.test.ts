@@ -88,6 +88,8 @@ describe("expenseWrite", () => {
 
 describe("small validators", () => {
   it("upi ids", () => {
+    expect(rules.email("  Asha.K+split@Gmail.COM ")).toEqual({ ok: true, value: "asha.k+split@gmail.com" });
+    for (const bad of ["a@b.c/d", "a/b@c.com", "a@..b", "a@b..c", "a..b@c.com", ".a@b.com", "a.@b.com", "a@-b.com", "a@b", "a@b.c?x"]) expect(rules.email(bad).ok, bad).toBe(false);
     expect(rules.upiId("asha@okaxis")).toEqual({ ok: true, value: "asha@okaxis" });
     expect(rules.upiId("")).toEqual({ ok: true, value: null });
     expect(rules.upiId("asha").ok).toBe(false);

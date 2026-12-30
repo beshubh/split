@@ -21,6 +21,8 @@
     }
   ],
   "vars": {
-    "GOOGLE_CLIENT_ID": "591808829693-birpgf0hauia1rvj3b9qhbpolne120nl.apps.googleusercontent.com"
+    "GOOGLE_CLIENT_ID": "591808829693-birpgf0hauia1rvj3b9qhbpolne120nl.apps.googleusercontent.com",
+    // Always allowed to sign in, manage the allowlist, and can't be removed from it. Comma-separated.
+    "ADMIN_EMAILS": "shubh@funlabs.systems,shubhamkumar7051@gmail.com"
   }
 }

@@ -10,6 +10,7 @@ Split expenses with friends. An installable web app that feels native on iPhone 
 
 - **Local-first.** Everything lives in IndexedDB on the phone. Changes apply instantly, queue in an outbox, and sync when there's a connection. Two people editing the same expense get a choice ("keep mine" / "keep theirs"); nothing is silently dropped.
 - **Exact money.** Integer minor units everywhere. ₹100 split three ways is 33.34 / 33.33 / 33.33 and always nets to zero. Debts are simplified to the fewest payments; settle up with a UPI link.
+- **Invite-only.** Admins choose which Google accounts can sign in.
 - **Small.** 35 KB of JavaScript and 3 KB of CSS, gzipped; 11 KB of fonts.
 
 ## Stack
@@ -66,6 +67,8 @@ bun run db:migrate:remote     # production
    GOOGLE_CLIENT_SECRET=...
    ```
 
+**Who can sign in.** Sign-in is invite-only. The admins in `vars.ADMIN_EMAILS` (comma-separated, case doesn't matter) can always sign in and can't be removed. Under **you → access** they add or remove other Google accounts (table `allowed_emails`, migration `0002`). Removing someone signs them out on every device at once. An account that isn't on the list gets no user row and no session: the login screen names it and offers "try another google account", keeping the page they were going to (such as a group invite link). The localhost dev login skips the list.
+
 After changing bindings, regenerate the `Env` types with `bun run types`.
 
 ## Develop
@@ -87,7 +90,7 @@ bun run test:e2e      # Playwright: the dev server, plus the production build fo
 bun run budgets       # build, then fail if JS > 60 KB gz, CSS > 10 KB gz or fonts > 40 KB
 ```
 
-The API tests include, for every route, a request from a stranger and from a former member (404, never 403, so group ids don't leak); mutation replay; and stale-version conflicts. The e2e tests cover:
+The API tests include, for every route, a request from a stranger and from a former member (404, never 403, so group ids don't leak); mutation replay; and stale-version conflicts. The allowlist tests run the real Google callback, with Google's token endpoint stubbed. They cover: turned-away accounts and the `next` and email they carry; case-insensitive matching; admins can't be removed; revoking ends every session; and the admin routes return 404 to everyone else. The e2e tests cover:
 
 - two people in one group seeing each other's changes within 20 s
 - the ₹100 / 3 split netting to zero

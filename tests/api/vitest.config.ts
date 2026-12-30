@@ -11,7 +11,9 @@ export default defineConfig(async () => {
       cloudflareTest({
         wrangler: { configPath: `${root}/wrangler.jsonc` },
         remoteBindings: false,
-        miniflare: { bindings: { TEST_MIGRATIONS: migrations, DEV_AUTH: "1", GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "test-secret" } },
+        miniflare: { bindings: { TEST_MIGRATIONS: migrations, DEV_AUTH: "1", GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "test-secret",
+            // Messy on purpose: parsing must trim, lowercase and skip blanks.
+            ADMIN_EMAILS: " Root@Admin.Test ,second@admin.test,, " } },
       }),
     ],
     test: { name: "api", include: ["tests/api/**/*.test.ts"], setupFiles: ["tests/api/setup.ts"], root },

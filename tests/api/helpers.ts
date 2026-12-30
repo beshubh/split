@@ -18,14 +18,18 @@ export interface Client {
 
 let n = 0;
 /** A fresh signed-in user, via the localhost-only dev login. */
-export async function user(name = "user"): Promise<Client> {
-  const email = `${name}-${Date.now()}-${n++}@test.invalid`;
+export async function user(name = "user", email = `${name}-${Date.now()}-${n++}@test.invalid`): Promise<Client> {
   const r = await exports.default.fetch(`${ORIGIN}/api/auth/dev?email=${encodeURIComponent(email)}&name=${encodeURIComponent(name)}`);
   if (r.status !== 200) throw new Error(`dev login failed: ${r.status}`);
   const cookie = (r.headers.get("set-cookie") ?? "").split(";")[0]!;
   const { user_id } = (await r.json()) as { user_id: string };
+  return client(user_id, cookie);
+}
+
+/** A client for an existing session cookie ("" for none). */
+export function client(userId: string, cookie: string): Client {
   return {
-    userId: user_id,
+    userId,
     cookie,
     async req(method, path, body, headers = {}) {
       const res = await exports.default.fetch(`${ORIGIN}/api${path}`, {

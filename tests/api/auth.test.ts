@@ -59,6 +59,11 @@ describe("safeNext", () => {
     expect(safeNext("/g/abc?x=1#y")).toBe("/g/abc?x=1#y");
     for (const bad of ["//evil.com", "/\\evil.com", "https://evil.com", "evil", "", null, undefined, "/\tx"]) expect(safeNext(bad)).toBe("/");
   });
+
+  it("never sends someone back to the login screen (it would loop)", () => {
+    for (const loop of ["/login", "/login/", "/login?next=/login", "/login?error=cancelled", "/login#x"]) expect(safeNext(loop)).toBe("/");
+    expect(safeNext("/logins")).toBe("/logins");
+  });
 });
 
 describe("google", () => {
@@ -96,7 +101,7 @@ describe("google", () => {
 
   it("signs in with a valid token and returns to the same-origin path", async () => {
     const { loc, cookie } = await start("/join/ABCDE");
-    const claims = { iss: "https://accounts.google.com", aud: env.GOOGLE_CLIENT_ID, exp: Date.now() / 1000 + 300, nonce: loc.searchParams.get("nonce"), sub: "g-123", email: "g@x.com", email_verified: true, name: "Asha" };
+    const claims = { iss: "https://accounts.google.com", aud: env.GOOGLE_CLIENT_ID, exp: Date.now() / 1000 + 300, nonce: loc.searchParams.get("nonce"), sub: "g-123", email: "root@admin.test", email_verified: true, name: "Asha" };
     const { r, spy } = await finish(cookie, loc.searchParams.get("state")!, claims);
     expect(r.status).toBe(302);
     expect(r.headers.get("location")).toBe("/join/ABCDE");
@@ -116,7 +121,7 @@ describe("google", () => {
       const { loc, cookie } = await start();
       const claims = { iss: "https://accounts.google.com", aud: env.GOOGLE_CLIENT_ID, exp: Date.now() / 1000 + 300, nonce: loc.searchParams.get("nonce"), sub: "g-1", email: "g@x.com", email_verified: true, ...bad };
       const { r } = await finish(cookie, loc.searchParams.get("state")!, claims);
-      expect(r.headers.get("location")).toBe("/login?error=token");
+      expect(r.headers.get("location")).toBe("/login?error=token&next=%2Fjoin%2FABCDE");
       expect(r.headers.get("set-cookie") ?? "").not.toMatch(/split_sid=[^;]/);
     });
   }
@@ -125,7 +130,29 @@ describe("google", () => {
     const { loc, cookie } = await start();
     const claims = { iss: "https://accounts.google.com", aud: env.GOOGLE_CLIENT_ID, exp: Date.now() / 1000 + 300, nonce: loc.searchParams.get("nonce"), sub: "g-2", email: "g@x.com" };
     const { r } = await finish(cookie, loc.searchParams.get("state")!, claims);
-    expect(r.headers.get("location")).toBe("/login?error=token");
+    expect(r.headers.get("location")).toBe("/login?error=token&next=%2Fjoin%2FABCDE");
+  });
+
+  it("keeps where they were going when they cancel at Google's account picker", async () => {
+    const { loc, cookie } = await start("/join/ABCDE-FGHJK");
+    const r = await app.fetch(new Request(`${ORIGIN}/api/auth/callback?error=access_denied&state=${loc.searchParams.get("state")}`, { headers: { Cookie: cookie } }), env);
+    expect(r.headers.get("location")).toBe("/login?error=cancelled&next=%2Fjoin%2FABCDE-FGHJK");
+  });
+
+  it("keeps next when the code exchange fails or the state is wrong", async () => {
+    let { loc, cookie } = await start("/g/abc");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("nope", { status: 400 }));
+    let r = await app.fetch(new Request(`${ORIGIN}/api/auth/callback?code=abc&state=${loc.searchParams.get("state")}`, { headers: { Cookie: cookie } }), env);
+    expect(r.headers.get("location")).toBe("/login?error=exchange&next=%2Fg%2Fabc");
+    ({ loc, cookie } = await start("/g/abc"));
+    r = await app.fetch(new Request(`${ORIGIN}/api/auth/callback?code=abc&state=wrong`, { headers: { Cookie: cookie } }), env);
+    expect(r.headers.get("location")).toBe("/login?error=state&next=%2Fg%2Fabc");
+  });
+
+  it("drops a next that points at the login screen", async () => {
+    const { loc, cookie } = await start("/login?next=/login");
+    const r = await app.fetch(new Request(`${ORIGIN}/api/auth/callback?error=access_denied&state=${loc.searchParams.get("state")}`, { headers: { Cookie: cookie } }), env);
+    expect(r.headers.get("location")).toBe("/login?error=cancelled");
   });
 
   it("rejects a malformed id token without a 500", async () => {
@@ -133,7 +160,7 @@ describe("google", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ id_token: "not.base64!!!.x" }));
     const r = await app.fetch(new Request(`${ORIGIN}/api/auth/callback?code=abc&state=${loc.searchParams.get("state")}`, { headers: { Cookie: cookie } }), env);
     expect(r.status).toBe(302);
-    expect(r.headers.get("location")).toBe("/login?error=token");
+    expect(r.headers.get("location")).toBe("/login?error=token&next=%2Fjoin%2FABCDE");
   });
 
   it("won't start sign-in without both client id and secret", async () => {
@@ -145,6 +172,6 @@ describe("google", () => {
   it("rejects a mismatched state", async () => {
     const { cookie } = await start();
     const { r } = await finish(cookie, "forged", {});
-    expect(r.headers.get("location")).toBe("/login?error=state");
+    expect(r.headers.get("location")).toBe("/login?error=state&next=%2Fjoin%2FABCDE");
   });
 });
