@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Runs an isolated instance of split for verification and drives it with Playwright.
+#
+#   split-verify up [--port N]        start a fresh instance (own port, own local D1), wait until usable
+#   split-verify doctor [RUN]         read-only: is this instance worth driving?
+#   split-verify drive JOURNEY [RUN]  run journeys/JOURNEY.spec.ts against it; evidence kept
+#   split-verify down [RUN]           stop what `up` started, delete its state, keep its evidence
+#   split-verify runs                 list runs and whether each is up
+#
+# RUN defaults to the newest run (.verify/latest). Everything lives in <repo>/.verify/<RUN>/:
+#   pid, port, rev, server.log   while up
+#   state/                       the instance's local D1, deleted by `down`
+#   evidence/                    screenshots, ARIA snapshots, server JSON, traces; never deleted
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+SKILL="$ROOT/.claude/skills/verify-split"
+VERIFY="$ROOT/.verify"
+
+die() { echo "split-verify: $*" >&2; exit 1; }
+
+run_dir() {
+  local run="${1:-}"
+  if [[ -z "$run" ]]; then
+    [[ -L "$VERIFY/latest" ]] || die "no runs yet: split-verify up"
+    run="$(basename "$(readlink "$VERIFY/latest")")"
+  fi
+  [[ -d "$VERIFY/$run" ]] || die "no run named $run (see: split-verify runs)"
+  echo "$VERIFY/$run"
+}
+
+alive() { [[ -f "$1/pid" ]] && kill -0 "$(cat "$1/pid")" 2>/dev/null; }
+
+# Every descendant of a pid, deepest last.
+tree() {
+  local p
+  for p in $(pgrep -P "$1" 2>/dev/null || true); do
+    echo "$p"
+    tree "$p"
+  done
+}
+
+cmd_up() {
+  local port=5190
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --port) port="$2"; shift 2 ;;
+      *) die "up: unknown argument $1" ;;
+    esac
+  done
+  [[ -f "$ROOT/.dev.vars" ]] && grep -q '^DEV_AUTH=1$' "$ROOT/.dev.vars" || die ".dev.vars needs DEV_AUTH=1 for the dev login"
+  [[ -d "$ROOT/node_modules" ]] || die "run 'bun install' (or npm install) first"
+  if lsof -nP -iTCP:"$port" -sTCP:LISTEN -t >/dev/null 2>&1; then
+    die "port $port is taken (pid $(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t | head -1)); pick another with --port"
+  fi
+
+  local run="run-$(date +%Y%m%d-%H%M%S)"
+  local dir="$VERIFY/$run"
+  mkdir -p "$dir/state" "$dir/evidence"
+  ln -sfn "$run" "$VERIFY/latest"
+  echo "$port" >"$dir/port"
+  echo "$(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet HEAD 2>/dev/null || echo "+dirty")" >"$dir/rev"
+
+  echo "split-verify: $run: migrating a fresh local D1"
+  # Wrangler under Node (not Bun). The state dir starts empty, so every migration applies.
+  (cd "$ROOT" && node node_modules/wrangler/bin/wrangler.js d1 migrations apply split --local --persist-to "$dir/state") >"$dir/migrate.log" 2>&1 ||
+    { cat "$dir/migrate.log" >&2; die "migrations failed (log: $dir/migrate.log)"; }
+
+  echo "split-verify: $run: starting vite on http://localhost:$port"
+  (cd "$ROOT" && SPLIT_STATE_DIR="$dir/state" exec node node_modules/vite/bin/vite.js dev --port "$port" --strictPort --host localhost) >"$dir/server.log" 2>&1 &
+  echo $! >"$dir/pid"
+
+  # Ready means usable: the shell page renders and the Worker answers the API (401 with no session).
+  local i
+  for i in $(seq 1 120); do
+    alive "$dir" || { tail -30 "$dir/server.log" >&2; die "server exited (log: $dir/server.log)"; }
+    if curl -fsS "http://localhost:$port/" 2>/dev/null | grep -q '<div id="app"' &&
+      [[ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$port/api/me")" == "401" ]]; then
+      echo "split-verify: $run: ready at http://localhost:$port (rev $(cat "$dir/rev"))"
+      echo "RUN=$run"
+      return 0
+    fi
+    sleep 1
+  done
+  die "not ready after 120 s (log: $dir/server.log); clean up with: split-verify down $run"
+}
+
+cmd_doctor() {
+  local dir; dir="$(run_dir "${1:-}")"
+  local port; port="$(cat "$dir/port")"
+  local ok=1 line
+  check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; ok=0; fi; }
+  echo "run   $(basename "$dir")   port $port   rev $(cat "$dir/rev")   checkout now $(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet HEAD 2>/dev/null || echo "+dirty")"
+  check "server process $(cat "$dir/pid" 2>/dev/null) is running" 'alive "$dir"'
+  check "port $port is owned by that process" '[[ "$(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t 2>/dev/null | head -1)" == "$(cat "$dir/pid" 2>/dev/null)" ]]'
+  check "the app shell renders" 'curl -fsS "http://localhost:$port/" 2>/dev/null | grep -q "<div id=\"app\""'
+  check "the Worker answers /api/me with 401 (no session)" '[[ "$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:$port/api/me")" == "401" ]]'
+  check "the instance uses its own D1 ($dir/state)" '[[ -n "$(find "$dir/state/v3/d1" -name "*.sqlite" ! -name metadata.sqlite 2>/dev/null | head -1)" ]]'
+  check ".dev.vars keeps the dev login on (DEV_AUTH=1)" 'grep -q "^DEV_AUTH=1$" "$ROOT/.dev.vars"'
+  if grep -q '^OXR_APP_ID=.' "$ROOT/.dev.vars" 2>/dev/null; then
+    echo "note  OXR_APP_ID is set in .dev.vars: exchange rates are live (needs internet), not the fixed dev table"
+  else
+    echo "note  no OXR_APP_ID: exchange rates come from the fixed dev table (1 EUR = ₹100, 1 JPY = ₹0.55)"
+  fi
+  ((ok)) && echo "doctor: healthy" || { echo "doctor: NOT healthy; see $dir/server.log"; return 1; }
+}
+
+cmd_drive() {
+  local journey="${1:-}"; [[ -n "$journey" ]] || die "drive: name a journey: $(cd "$SKILL/journeys" && ls *.spec.ts | sed 's/.spec.ts//' | tr '\n' ' ')"
+  [[ -f "$SKILL/journeys/$journey.spec.ts" ]] || die "no journey $journey"
+  local dir; dir="$(run_dir "${2:-}")"
+  cmd_doctor "$(basename "$dir")" >/dev/null || die "doctor failed; run: split-verify doctor $(basename "$dir")"
+  local out="$dir/evidence/$journey-$(date +%H%M%S)"
+  mkdir -p "$out"
+  echo "split-verify: driving $journey; evidence -> $out"
+  local status=0
+  (cd "$ROOT" && SPLIT_URL="http://localhost:$(cat "$dir/port")" SPLIT_EVIDENCE="$out" \
+    npx playwright test -c "$SKILL/playwright.verify.config.ts" "$journey") 2>&1 | tee "$out/playwright.txt" || status=$?
+  [[ $status -eq 0 ]] && echo "split-verify: $journey PASSED; evidence in $out" || { echo "split-verify: $journey FAILED; evidence in $out"; return 1; }
+}
+
+cmd_down() {
+  local dir; dir="$(run_dir "${1:-}")"
+  local port; port="$(cat "$dir/port")"
+  if alive "$dir"; then
+    local pid; pid="$(cat "$dir/pid")"
+    local kids; kids="$(tree "$pid")"
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
+    kill -9 "$pid" 2>/dev/null || true
+    # workerd and esbuild children of that vite, if they outlived it.
+    for k in $kids; do kill "$k" 2>/dev/null || true; done
+    sleep 0.5
+    for k in $kids; do kill -9 "$k" 2>/dev/null || true; done
+  fi
+  rm -f "$dir/pid"
+  rm -rf "$dir/state"
+  [[ -f "$dir/server.log" ]] && mv "$dir/server.log" "$dir/evidence/server.log"
+  [[ -f "$dir/migrate.log" ]] && mv "$dir/migrate.log" "$dir/evidence/migrate.log"
+  if lsof -nP -iTCP:"$port" -sTCP:LISTEN -t >/dev/null 2>&1; then
+    echo "split-verify: WARNING: port $port still has a listener (pid $(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t | head -1)); it isn't ours, left alone"
+  fi
+  echo "split-verify: $(basename "$dir") down; evidence kept in $dir/evidence"
+}
+
+cmd_runs() {
+  [[ -d "$VERIFY" ]] || { echo "no runs"; return; }
+  local d
+  for d in "$VERIFY"/run-*/; do
+    d="${d%/}"
+    echo "$(basename "$d")  port $(cat "$d/port" 2>/dev/null)  $(alive "$d" && echo up || echo down)  evidence: $(ls "$d/evidence" 2>/dev/null | wc -l | tr -d ' ') items"
+  done
+}
+
+case "${1:-}" in
+  up) shift; cmd_up "$@" ;;
+  doctor) shift; cmd_doctor "$@" ;;
+  drive) shift; cmd_drive "$@" ;;
+  down) shift; cmd_down "$@" ;;
+  runs) cmd_runs ;;
+  *) sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

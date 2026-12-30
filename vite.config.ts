@@ -10,7 +10,8 @@ export default defineConfig({
   publicDir: "web/public",
   plugins: [
     preact(),
-    cloudflare(),
+    // SPLIT_STATE_DIR: a separate local D1 (and other state) for a verification run; see .claude/skills/verify-split.
+    cloudflare({ persistState: process.env.SPLIT_STATE_DIR ? { path: process.env.SPLIT_STATE_DIR } : true }),
     VitePWA({
       // We show our own "new version" bar and register the worker ourselves, after first paint.
       registerType: "prompt",
