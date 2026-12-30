@@ -50,57 +50,55 @@ export function InfoScreen({ gid }: { gid: string }) {
   return (
     <div class="screen">
       <main class="scroll banded" ref={scrollRef}>
-        <Band hue={groupHue(gid)} path="~/groups/" title={g.name} backTo={`/g/${gid}`} right={<Status />}>
-          <div class="band-sub">people + invite</div>
-        </Band>
-        <Pane title="invite">
-          {g.invite_code ? (
-            <>
-              <div class="url">{link.replace(/^https?:\/\//, "")}</div>
-              <div class="add-row">
-                {"share" in navigator ? (
-                  <Btn
-                    primary
-                    class="wide"
-                    onClick={() => navigator.share({ title: `join ${g.name} on ${APP_NAME}`, text: `join "${g.name}" on ${APP_NAME}. code ${formatInvite(g.invite_code)}`, url: link }).catch(() => undefined)}
-                  >
-                    share invite link
-                  </Btn>
-                ) : (
-                  <Btn primary class="wide" onClick={() => copy(link, "link")}>
-                    copy invite link
-                  </Btn>
-                )}
-                {"share" in navigator && (
-                  <Btn label="copy link" onClick={() => copy(link, "link")}>
-                    copy
-                  </Btn>
-                )}
-              </div>
-              {showCode ? (
-                <div class="codebox kv">
-                  <span class="code" aria-label={`invite code ${formatInvite(g.invite_code).split("").join(" ")}`}>
-                    {formatInvite(g.invite_code)}
-                  </span>
-                  <span class="r">
-                    <Btn quiet label="copy code" onClick={() => copy(formatInvite(g.invite_code), "code")}>
+        <Band hue={groupHue(gid)} path={`~/groups/${g.name}/`} title="people" backTo={`/g/${gid}`} right={<Status />}>
+          <div class="hero invite-box">
+            <span class="say">invite with a link</span>
+            {g.invite_code && (
+              <Btn quiet class="code-toggle" expanded={showCode} onClick={() => setShowCode(!showCode)}>
+                {showCode ? "hide code" : "show code"}
+              </Btn>
+            )}
+            {g.invite_code ? (
+              <>
+                <span class="url ell">{link.replace(/^https?:\/\//, "")}</span>
+                <div class="ib-actions">
+                  {"share" in navigator ? (
+                    <Btn
+                      class="go"
+                      onClick={() => navigator.share({ title: `join ${g.name} on ${APP_NAME}`, text: `join "${g.name}" on ${APP_NAME}. code ${formatInvite(g.invite_code)}`, url: link }).catch(() => undefined)}
+                    >
+                      share invite link
+                    </Btn>
+                  ) : (
+                    <Btn class="go" onClick={() => copy(link, "link")}>
+                      copy invite link
+                    </Btn>
+                  )}
+                  {"share" in navigator && (
+                    <Btn class="ghost" label="copy link" onClick={() => copy(link, "link")}>
                       copy
                     </Btn>
-                    <Btn quiet onClick={() => rotateInvite(gid)}>
+                  )}
+                </div>
+                {showCode && (
+                  <div class="ib-code">
+                    <span class="code" aria-label={`invite code ${formatInvite(g.invite_code).split("").join(" ")}`}>
+                      {formatInvite(g.invite_code)}
+                    </span>
+                    <Btn class="ghost" label="copy code" onClick={() => copy(formatInvite(g.invite_code), "code")}>
+                      copy
+                    </Btn>
+                    <Btn class="ghost" onClick={() => rotateInvite(gid)}>
                       new code
                     </Btn>
-                  </span>
-                </div>
-              ) : (
-                <Btn quiet class="show-code" expanded={false} onClick={() => setShowCode(true)}>
-                  show code
-                </Btn>
-              )}
-            </>
-          ) : (
-            <p class="dim">{g.version > 0 ? "making a new code…" : "waiting for the server…"}</p>
-          )}
-        </Pane>
+                  </div>
+                )}
+              </>
+            ) : (
+              <span class="url">{g.version > 0 ? "making a new code…" : "waiting for the server…"}</span>
+            )}
+          </div>
+        </Band>
         <Pane title={`people (${v.active.length})`}>
           {v.active.map((m) => {
             const b = v.bal[m.id] ?? 0;
@@ -148,16 +146,16 @@ export function InfoScreen({ gid }: { gid: string }) {
             {err}
           </div>
         </Pane>
-        <Pane title="group">
+        <Rule label="group settings" />
+        <nav class="menu" aria-label="group settings">
           {rename === null ? (
-            <div class="kv">
-              <span class="ell">
-                <span class="nm">{g.name}</span>
-                <span class="tagk dim-tag">{cur.toLowerCase()}</span>
-                {g.archived_at !== null && <span class="tagk dim-tag">archived</span>}
+            <Btn class="mrow" onClick={() => setRename(g.name)}>
+              <span>rename</span>
+              <span class="v ell">{g.name}</span>
+              <span class="chev" aria-hidden="true">
+                &gt;
               </span>
-              <Btn onClick={() => setRename(g.name)}>rename</Btn>
-            </div>
+            </Btn>
           ) : (
             <form
               onSubmit={(e) => {
@@ -166,8 +164,9 @@ export function InfoScreen({ gid }: { gid: string }) {
                 if (!n.ok) return setErr(`name: ${n.error}`);
                 updateGroup(gid, { name: n.value });
                 setRename(null);
+                setErr("");
               }}
-              class="add-row"
+              class="add-row mform"
             >
               <div style={{ flex: 1 }}>
                 <Field value={rename} maxLength={60} aria-label="group name" autoFocus onInput={(e) => setRename((e.target as HTMLInputElement).value)} />
@@ -175,25 +174,37 @@ export function InfoScreen({ gid }: { gid: string }) {
               <Btn type="submit" primary>
                 save
               </Btn>
+              <Btn class="glyph" label="cancel rename" onClick={() => setRename(null)}>
+                ×
+              </Btn>
             </form>
           )}
-          <div class="actions">
-            <Btn href={`/g/${gid}/activity`}>history</Btn>
-            <Btn onClick={() => updateGroup(gid, { archived: g.archived_at === null })}>{g.archived_at === null ? "archive" : "unarchive"}</Btn>
-            <Btn
-              danger
-              class="end"
-              disabled={v.mine !== 0}
-              label={v.mine !== 0 ? "leave group: settle up first" : undefined}
-              onClick={() => {
-                removeMember(gid, g.my_member_id);
-                navigate("/", { replace: true, back: true });
-              }}
-            >
-              leave
-            </Btn>
-          </div>
-        </Pane>
+          <Btn class="mrow" href={`/g/${gid}/activity`}>
+            <span>history</span>
+            <span class="v" />
+            <span class="chev" aria-hidden="true">
+              &gt;
+            </span>
+          </Btn>
+          <Btn class="mrow" onClick={() => updateGroup(gid, { archived: g.archived_at === null })}>
+            <span>{g.archived_at === null ? "archive" : "unarchive"}</span>
+            <span class="v">{g.archived_at === null ? "hide from home" : "archived"}</span>
+            <span class="chev" />
+          </Btn>
+          <Btn
+            class="mrow neg-row"
+            disabled={v.mine !== 0}
+            label={v.mine !== 0 ? "leave group: settle up first" : undefined}
+            onClick={() => {
+              removeMember(gid, g.my_member_id);
+              navigate("/", { replace: true, back: true });
+            }}
+          >
+            <span>leave group</span>
+            <span class="v">{v.mine !== 0 ? "settle up first" : ""}</span>
+            <span class="chev" />
+          </Btn>
+        </nav>
       </main>
     </div>
   );

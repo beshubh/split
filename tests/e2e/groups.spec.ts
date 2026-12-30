@@ -34,10 +34,11 @@ test("rename a group: everyone sees the new name", async ({ browser }) => {
   await btn(a, "rename").click();
   await a.getByLabel("group name").fill("goa 2027");
   await btn(a, "save").click();
-  await expect(a.locator(".top h1")).toHaveText("goa 2027");
+  const name = a.locator(".mrow", { hasText: "rename" });
+  await expect(name).toContainText("goa 2027");
   await waitIdle(a);
   await a.reload();
-  await expect(a.locator(".top h1")).toHaveText("goa 2027");
+  await expect(name).toContainText("goa 2027");
   // Bo's open group screen picks it up within a poll.
   await expect(b.locator(".top h1")).toHaveText("goa 2027", { timeout: 25_000 });
 });

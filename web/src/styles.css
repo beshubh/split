@@ -581,6 +581,9 @@ label.f {
   color: var(--neg);
   min-height: 24px;
 }
+.pane .err:empty {
+  min-height: 0;
+}
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -1532,6 +1535,144 @@ p {
 .pane .add-row .btn.wide {
   flex: 1;
   width: auto;
+}
+
+/* people: the invite lives in the band as one dark box, like the group's balance */
+.hero.invite-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  margin-top: 16px;
+  padding: 12px 14px 14px;
+  background: var(--ink);
+  color: #ece8dc;
+  text-align: left;
+}
+.invite-box .say {
+  color: #a9a597;
+  font-size: 13px;
+}
+.invite-box .code-toggle {
+  min-height: 28px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: #a9a597;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.invite-box .code-toggle:active {
+  background: transparent;
+  color: #ece8dc;
+}
+.invite-box .url {
+  grid-column: 1 / -1;
+  color: #ece8dc;
+  font-size: 13px;
+}
+.invite-box .ib-actions,
+.invite-box .ib-code {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.top .invite-box .btn.go,
+.top .invite-box .btn.ghost {
+  min-height: 40px;
+  padding: 0 12px;
+}
+.invite-box .go {
+  flex: 1;
+  background: var(--g);
+  border-color: var(--g);
+  color: var(--ink);
+}
+.invite-box .go:active {
+  background: #ece8dc;
+  border-color: #ece8dc;
+  color: var(--ink);
+}
+.invite-box .ghost {
+  border-color: #4a463c;
+  background: transparent;
+  color: #ece8dc;
+}
+.invite-box .ghost:active {
+  background: #ece8dc;
+  border-color: #ece8dc;
+  color: var(--ink);
+}
+.invite-box .ib-code {
+  padding-top: 10px;
+  border-top: 1px dashed #4a463c;
+}
+.invite-box .ib-code .code {
+  flex: 1;
+  margin: 0;
+  color: var(--g);
+  font-size: 20px;
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .invite-box .ghost:hover,
+  .invite-box .code-toggle:hover {
+    border-color: #ece8dc;
+    background: transparent;
+    color: #ece8dc;
+  }
+}
+
+/* group settings: a plain menu, quieter than the people above it */
+.menu {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -8px;
+}
+.btn.mrow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 2ch;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-weight: 400;
+  text-align: left;
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.btn.mrow .v,
+.btn.mrow .chev {
+  color: var(--dim);
+  text-align: right;
+}
+.btn.mrow.neg-row {
+  color: var(--neg);
+}
+.btn.mrow:disabled {
+  opacity: 1;
+  color: var(--dim);
+}
+.btn.mrow:active:not(:disabled) {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg);
+  border: 0;
+}
+@media (hover: hover) {
+  .btn.mrow:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--fg) 5%, transparent);
+    border: 0;
+  }
+}
+.mform {
+  padding: 8px;
+  box-shadow: inset 0 -1px 0 var(--line);
 }
 
 /* ---------- motion ---------- */
