@@ -509,7 +509,7 @@ export function ConflictsScreen() {
   const list = conflicts.value;
   return (
     <div class="screen">
-      <Top title="conflicts" backTo="/" />
+      <Top title="conflicts" backTo="/" right={<Status />} />
       <main class="scroll" ref={scrollRef}>
         {list.length === 0 && <Empty art={"  [ok]"}>nothing to sort out.</Empty>}
         {list.map((c) => {

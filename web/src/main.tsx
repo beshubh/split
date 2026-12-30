@@ -25,8 +25,8 @@ async function start() {
     const { loadDemo } = await import("./store/demo");
     loadDemo(params.get("demo") === "big");
   } else {
-    const { boot } = await import("./store/boot");
-    await boot();
+    const [{ boot }, { route }] = await Promise.all([import("./store/boot"), import("./ui/router")]);
+    await boot(() => ["group", "settle", "info", "activity"].includes(route.value.s));
   }
 }
 

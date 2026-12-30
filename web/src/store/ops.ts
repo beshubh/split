@@ -6,7 +6,8 @@ export type Op =
   | { t: "group.update"; gid: string; body: { mutation_id: string; name?: string; archived?: boolean } }
   | { t: "invite.rotate"; gid: string; body: { mutation_id: string } }
   | { t: "member.add"; gid: string; body: { mutation_id: string; id: string; name: string } }
-  | { t: "member.remove"; gid: string; mid: string; body: { mutation_id: string } }
+  /** self: I'm leaving the group. */
+  | { t: "member.remove"; gid: string; mid: string; self?: boolean; body: { mutation_id: string } }
   | { t: "expense.create"; gid: string; eid: string; body: ExpenseWrite }
   /** base_version 0 means "whatever the server gave our create": filled in at send time. */
   | { t: "expense.update"; gid: string; eid: string; body: ExpenseWrite & { base_version: number } }

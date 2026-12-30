@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.tests.json && tsc -p tsconfig.web.json",
     "test": "vitest run",
     "db:migrate": "wrangler d1 migrations apply split --local",
-    "db:migrate:remote": "wrangler d1 migrations apply split --remote"
+    "db:migrate:remote": "wrangler d1 migrations apply split --remote",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@preact/signals": "^2.12.0",

@@ -5,11 +5,12 @@
 import type { Group, Member } from "../../../shared/api";
 import { split, toShares } from "../../../shared/splits";
 import { apply } from "./local";
-import { everSynced, type LocalExpense, loaded, me } from "./state";
+import { everSynced, type LocalExpense, loaded, me, memoryOnly } from "./state";
 
 const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
 
 export function loadDemo(big: boolean) {
+  memoryOnly.on = true;
   const t = Date.UTC(2026, 11, 29);
   me.value = { id: id(1), email: "you@example.com", name: "you", upi_id: "you@okaxis" };
   const groups: Group[] = [

@@ -51,7 +51,7 @@ export function removeMember(gid: string, mid: string) {
   if (!m) return;
   const self = groups.value[gid]?.my_member_id === mid;
   const change: Change = self ? { dropGroups: [gid] } : { member: [{ ...m, removed_at: now() }] };
-  commit(change, { t: "member.remove", gid, mid, body: { mutation_id: uuidv7() } });
+  commit(change, { t: "member.remove", gid, mid, self, body: { mutation_id: uuidv7() } });
 }
 
 export function addExpense(gid: string, d: ExpenseDraft): string {

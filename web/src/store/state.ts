@@ -38,6 +38,8 @@ export const loaded = signal(false);
 /** Some data has come from the server at least once on this device. */
 export const everSynced = signal(false);
 export const toast = signal<string | null>(null);
+/** Demo data: changes stay in memory and never reach IndexedDB or the server. */
+export const memoryOnly = { on: false };
 /** Open forms. The update bar never reloads while this is above zero. */
 export const formsOpen = signal(0);
 
