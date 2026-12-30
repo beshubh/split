@@ -80,8 +80,8 @@ test("leave a group once settled; not before", async ({ browser }) => {
   await b.reload();
   await expect(b.locator(".hero")).toContainText("you owe");
   await b.goto(`/g/${gid}/info`);
-  await expect(btn(b, "leave group")).toHaveCount(0);
-  await expect(b.locator("main")).toContainText("you can leave once you're settled up");
+  // Leave is there, but switched off until Bo is square.
+  await expect(b.getByRole("button", { name: "leave group: settle up first" })).toBeDisabled();
 
   // Bo pays back, then leaves.
   await b.goto(`/g/${gid}/settle`);
@@ -89,7 +89,7 @@ test("leave a group once settled; not before", async ({ browser }) => {
   await btn(b, "record payment").click();
   await waitIdle(b);
   await b.goto(`/g/${gid}/info`);
-  await btn(b, "leave group").click();
+  await btn(b, "leave").click();
   await expect(b).toHaveURL(/\/$/);
   await expect(b.locator(".row", { hasText: "flat" })).toHaveCount(0);
   await waitIdle(b);
@@ -111,8 +111,12 @@ test("people: add by name, remove when settled, keep when not", async ({ page })
   await page.locator(".split-grid .check", { hasText: "meera" }).click();
   await btn(page, "save").click();
   await page.goto(`/g/${gid}/info`);
-  await expect(page.locator(".kv", { hasText: "rahul" }).locator(".btn", { hasText: "remove" })).toHaveCount(0);
-  await page.locator(".kv", { hasText: "meera" }).locator(".btn", { hasText: "remove" }).click();
+  await expect(page.getByRole("button", { name: "remove rahul" })).toHaveCount(0);
+  // × asks first ("remove?"), the second tap removes.
+  const remove = page.getByRole("button", { name: "remove meera" });
+  await remove.click();
+  await expect(remove).toHaveText("remove?");
+  await remove.click();
   await expect(page.locator(".kv", { hasText: "meera" })).toHaveCount(0);
   await waitIdle(page);
   const g = await serverGroup(page, gid);
@@ -136,7 +140,7 @@ test("leave and rejoin: the same member comes back, with their history", async (
   const before = (await serverGroup(b, gid))!.members.find((m) => m.name === "bo")!.id;
 
   await b.goto(`/g/${gid}/info`);
-  await btn(b, "leave group").click();
+  await btn(b, "leave").click();
   await waitIdle(b);
   await join(b, code);
   await expect(b.locator(".entry", { hasText: "bo's snack" })).toBeVisible();

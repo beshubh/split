@@ -181,18 +181,20 @@ export function Pane(p: { title: string; class?: string; children: ComponentChil
  * A group screen's header, painted in the group's colour. The bar with back and status stays
  * pinned while the rest scrolls away with the list. Goes first inside the screen's scroller.
  */
-export function Band(p: { hue: string; path: string; title: ComponentChildren; backTo: string; right?: ComponentChildren; children?: ComponentChildren }) {
-  const style = { "--g": p.hue } as Record<string, string>;
+export function Band(p: { hue?: string; path: string; title: ComponentChildren; backTo: string; right?: ComponentChildren; children?: ComponentChildren }) {
+  // No hue: a plain band, for screens that aren't a group (you, admin).
+  const style = p.hue ? ({ "--g": p.hue } as Record<string, string>) : undefined;
+  const plain = p.hue ? "" : " plain";
   return (
     <>
-      <div class="band-nav" style={style}>
+      <div class={`band-nav${plain}`} style={style}>
         <Btn class="glyph" label="back" onClick={() => back(p.backTo)}>
           {"<"}
         </Btn>
         <span class="grow" />
         {p.right}
       </div>
-      <header class="top band" style={style}>
+      <header class={`top band${plain}`} style={style}>
         <div class="path" aria-hidden="true">
           {p.path}
         </div>

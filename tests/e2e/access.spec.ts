@@ -3,13 +3,13 @@ import { btn, signIn } from "./helpers";
 
 /** An admin from ADMIN_EMAILS in wrangler.jsonc, signed in through the localhost dev login. */
 async function signInAdmin(page: Page) {
-  await page.goto(`/api/auth/dev?email=${encodeURIComponent("Shubh@FunLabs.Systems")}&name=shubh&next=/me`);
-  await expect(page.locator("#myname")).toBeVisible();
+  await page.goto(`/api/auth/dev?email=${encodeURIComponent("Shubh@FunLabs.Systems")}&name=shubh&next=/admin`);
+  await expect(page.locator("#allow")).toBeVisible();
 }
 
-test("an admin manages who can sign in from /me", async ({ page }) => {
+test("an admin manages who can sign in from /admin", async ({ page }) => {
   await signInAdmin(page);
-  const access = page.locator("section[aria-label=access]");
+  const access = page.locator("main");
   await expect(access).toBeVisible();
   await expect(access.locator(".kv", { hasText: "shubh@funlabs.systems" })).toContainText("admin");
   await expect(access.locator(".kv", { hasText: "shubhamkumar7051@gmail.com" })).toContainText("admin");
@@ -34,7 +34,7 @@ test("an admin manages who can sign in from /me", async ({ page }) => {
 
   // Removing signs them out everywhere, so it takes a second tap.
   await row.locator(".btn").click();
-  await expect(row.locator(".btn")).toHaveText(/remove \+ sign out\?/);
+  await expect(row.locator(".btn")).toHaveText("remove?");
   await row.locator(".btn").click();
   await expect(row).toHaveCount(0);
   await expect(access.locator(".err")).toBeEmpty();
@@ -47,9 +47,9 @@ test("people who aren't admins don't see the access section", async ({ page }) =
   await btn(page, "me").click();
   await expect(page).toHaveURL(/\/me$/);
   await expect(page.locator("#upi")).toBeVisible();
-  await expect(page.locator("section[aria-label=access]")).toHaveCount(0);
+  await expect(page.locator("section[aria-label='allow someone']")).toHaveCount(0);
   await page.goto("/admin");
-  await expect(page.locator("section[aria-label=access]")).toHaveCount(0);
+  await expect(page.locator("section[aria-label='allow someone']")).toHaveCount(0);
 });
 
 test("an admin sees the admin button on Home and opens /admin", async ({ page }) => {
@@ -58,7 +58,7 @@ test("an admin sees the admin button on Home and opens /admin", async ({ page })
   await expect(btn(page, "admin")).toBeVisible();
   await btn(page, "admin").click();
   await expect(page).toHaveURL(/\/admin$/);
-  await expect(page.locator("section[aria-label=access]")).toBeVisible();
+  await expect(page.locator("section[aria-label='allow someone']")).toBeVisible();
 });
 
 test("a turned-away account is named, and another can be picked without losing the invite", async ({ page }) => {

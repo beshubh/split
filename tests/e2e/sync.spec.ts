@@ -160,7 +160,8 @@ test("a sync during unsent profile and member changes doesn't undo them", async 
     if (m === "PATCH" || m === "DELETE") await new Promise((r) => setTimeout(r, 12_000));
     await route.continue();
   });
-  await page.locator(".kv", { hasText: "rahul" }).locator(".btn", { hasText: "remove" }).click();
+  await page.getByRole("button", { name: "remove rahul" }).click();
+  await page.getByRole("button", { name: "remove rahul" }).click();
   await page.locator(".status").click();
   await expect(page).toHaveURL(/\/me$/);
   await page.fill("#upi", "asha@okaxis");

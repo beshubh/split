@@ -13,7 +13,7 @@ import { Band, Btn, Empty, Field, Logo, Money, Pane, Rule, Status, Top } from ".
 import { dayLabel } from "./format";
 import { canPrompt, installHint, isIos, promptInstall, standalone } from "./install";
 import { GroupPending, useGroup } from "./loading";
-import { groupHue } from "./look";
+import { groupHue, monogram } from "./look";
 import { navigate, scrollRef } from "./router";
 
 async function copy(text: string, what: string) {
@@ -33,6 +33,7 @@ export function InfoScreen({ gid }: { gid: string }) {
   const [rename, setRename] = useState<string | null>(null);
   const [err, setErr] = useState("");
   const [showCode, setShowCode] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   if (!v) return <GroupPending state={state} />;
   const g = v.group;
   const cur = g.currency;
@@ -55,127 +56,144 @@ export function InfoScreen({ gid }: { gid: string }) {
         <Pane title="invite">
           {g.invite_code ? (
             <>
-              <p class="say">anyone with this link can join {g.name}.</p>
               <div class="url">{link.replace(/^https?:\/\//, "")}</div>
-              {"share" in navigator ? (
-                <Btn
-                  primary
-                  class="wide"
-                  onClick={() => navigator.share({ title: `join ${g.name} on ${APP_NAME}`, text: `join "${g.name}" on ${APP_NAME}. code ${formatInvite(g.invite_code)}`, url: link }).catch(() => undefined)}
-                >
-                  share invite link
-                </Btn>
-              ) : (
-                <Btn primary class="wide" onClick={() => copy(link, "link")}>
-                  copy invite link
-                </Btn>
-              )}
-              <div class="links">
-                {"share" in navigator && (
-                  <Btn quiet onClick={() => copy(link, "link")}>
-                    copy link
+              <div class="add-row">
+                {"share" in navigator ? (
+                  <Btn
+                    primary
+                    class="wide"
+                    onClick={() => navigator.share({ title: `join ${g.name} on ${APP_NAME}`, text: `join "${g.name}" on ${APP_NAME}. code ${formatInvite(g.invite_code)}`, url: link }).catch(() => undefined)}
+                  >
+                    share invite link
+                  </Btn>
+                ) : (
+                  <Btn primary class="wide" onClick={() => copy(link, "link")}>
+                    copy invite link
                   </Btn>
                 )}
-                <Btn quiet class="end" expanded={showCode} onClick={() => setShowCode(!showCode)}>
-                  {showCode ? "hide code" : "show code"}
-                </Btn>
+                {"share" in navigator && (
+                  <Btn label="copy link" onClick={() => copy(link, "link")}>
+                    copy
+                  </Btn>
+                )}
               </div>
-              {showCode && (
-                <div class="codebox">
-                  <span class="dim">or type this on the join screen</span>
-                  <div class="code" aria-label={`invite code ${formatInvite(g.invite_code).split("").join(" ")}`}>
+              {showCode ? (
+                <div class="codebox kv">
+                  <span class="code" aria-label={`invite code ${formatInvite(g.invite_code).split("").join(" ")}`}>
                     {formatInvite(g.invite_code)}
-                  </div>
-                  <div class="links">
-                    <Btn quiet onClick={() => copy(formatInvite(g.invite_code), "code")}>
-                      copy code
+                  </span>
+                  <span class="r">
+                    <Btn quiet label="copy code" onClick={() => copy(formatInvite(g.invite_code), "code")}>
+                      copy
                     </Btn>
-                    <Btn quiet class="end" onClick={() => rotateInvite(gid)}>
+                    <Btn quiet onClick={() => rotateInvite(gid)}>
                       new code
                     </Btn>
-                  </div>
-                  <p class="dim">a new code stops the old link and code from working.</p>
+                  </span>
                 </div>
+              ) : (
+                <Btn quiet class="show-code" expanded={false} onClick={() => setShowCode(true)}>
+                  show code
+                </Btn>
               )}
             </>
           ) : (
-            <p class="dim">{g.version > 0 ? "making a new code…" : "the invite link appears once this group reaches the server."}</p>
+            <p class="dim">{g.version > 0 ? "making a new code…" : "waiting for the server…"}</p>
           )}
         </Pane>
-        <Rule label={`people (${v.active.length})`} />
-        {v.active.map((m) => {
-          const b = v.bal[m.id] ?? 0;
-          return (
-            <div class="kv" key={m.id}>
-              <span class="ell">
-                {m.id === g.my_member_id ? `you (${m.name})` : m.name}
-                {m.user_id === null && <span class="dim"> · not joined</span>}
-              </span>
-              <span>
-                {b === 0 ? <span class="dim">settled</span> : <Money v={b} cur={cur} sign />}
-                {b === 0 && m.id !== g.my_member_id && (
-                  <Btn danger label={`remove ${m.name}`} onClick={() => removeMember(gid, m.id)}>
-                    remove
-                  </Btn>
-                )}
-              </span>
-            </div>
-          );
-        })}
-        <form onSubmit={add} style={{ display: "flex", alignItems: "flex-end", gap: "8px" }}>
-          <div style={{ flex: 1 }}>
-            <label class="f" for="addname">
+        <Pane title={`people (${v.active.length})`}>
+          {v.active.map((m) => {
+            const b = v.bal[m.id] ?? 0;
+            const you = m.id === g.my_member_id;
+            return (
+              <div class="kv person" key={m.id}>
+                <span class={`ini${you ? " you" : ""}`} aria-hidden="true">
+                  {monogram(m.name)}
+                </span>
+                <span class="ell">
+                  {you ? `you (${m.name})` : m.name}
+                  {m.user_id === null && <span class="tagk dim-tag">not joined</span>}
+                </span>
+                <span class="r">
+                  {b === 0 ? <span class="dim">settled</span> : <Money v={b} cur={cur} sign />}
+                  {b === 0 && !you && (
+                    <Btn
+                      danger
+                      class={confirmRemove === m.id ? "" : "glyph"}
+                      armed={confirmRemove === m.id}
+                      label={`remove ${m.name}`}
+                      onClick={() => {
+                        if (confirmRemove !== m.id) return setConfirmRemove(m.id);
+                        setConfirmRemove(null);
+                        removeMember(gid, m.id);
+                      }}
+                    >
+                      {confirmRemove === m.id ? "remove?" : "×"}
+                    </Btn>
+                  )}
+                </span>
+              </div>
+            );
+          })}
+          <form onSubmit={add} class="add-row">
+            <label class="sr" for="addname">
               add someone by name
             </label>
-            <Field id="addname" value={newName} maxLength={40} placeholder="rahul" enterKeyHint="done" onInput={(e) => setNewName((e.target as HTMLInputElement).value)} />
-          </div>
-          <Btn type="submit">add</Btn>
-        </form>
-        <div class="err" role="alert">
-          {err}
-        </div>
-        <p class="dim">they can claim their name when they join, and keep everything so far.</p>
-        <Rule label="group" />
-        {rename === null ? (
-          <div class="kv">
-            <span class="ell">{g.name}</span>
-            <Btn onClick={() => setRename(g.name)}>rename</Btn>
-          </div>
-        ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const n = rules.groupName(rename);
-              if (!n.ok) return setErr(`name: ${n.error}`);
-              updateGroup(gid, { name: n.value });
-              setRename(null);
-            }}
-            style={{ display: "flex", alignItems: "center", gap: "8px" }}
-          >
             <div style={{ flex: 1 }}>
-              <Field value={rename} maxLength={60} aria-label="group name" autoFocus onInput={(e) => setRename((e.target as HTMLInputElement).value)} />
+              <Field id="addname" value={newName} maxLength={40} placeholder="+ add someone" enterKeyHint="done" onInput={(e) => setNewName((e.target as HTMLInputElement).value)} />
             </div>
-            <Btn type="submit" primary>
-              save
-            </Btn>
+            <Btn type="submit">add</Btn>
           </form>
-        )}
-        <div class="actions">
-          <Btn href={`/g/${gid}/activity`}>history</Btn>
-          <Btn onClick={() => updateGroup(gid, { archived: g.archived_at === null })}>{g.archived_at === null ? "archive" : "unarchive"}</Btn>
-          {v.mine === 0 && (
+          <div class="err" role="alert">
+            {err}
+          </div>
+        </Pane>
+        <Pane title="group">
+          {rename === null ? (
+            <div class="kv">
+              <span class="ell">
+                <span class="nm">{g.name}</span>
+                <span class="tagk dim-tag">{cur.toLowerCase()}</span>
+                {g.archived_at !== null && <span class="tagk dim-tag">archived</span>}
+              </span>
+              <Btn onClick={() => setRename(g.name)}>rename</Btn>
+            </div>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const n = rules.groupName(rename);
+                if (!n.ok) return setErr(`name: ${n.error}`);
+                updateGroup(gid, { name: n.value });
+                setRename(null);
+              }}
+              class="add-row"
+            >
+              <div style={{ flex: 1 }}>
+                <Field value={rename} maxLength={60} aria-label="group name" autoFocus onInput={(e) => setRename((e.target as HTMLInputElement).value)} />
+              </div>
+              <Btn type="submit" primary>
+                save
+              </Btn>
+            </form>
+          )}
+          <div class="actions">
+            <Btn href={`/g/${gid}/activity`}>history</Btn>
+            <Btn onClick={() => updateGroup(gid, { archived: g.archived_at === null })}>{g.archived_at === null ? "archive" : "unarchive"}</Btn>
             <Btn
               danger
+              class="end"
+              disabled={v.mine !== 0}
+              label={v.mine !== 0 ? "leave group: settle up first" : undefined}
               onClick={() => {
                 removeMember(gid, g.my_member_id);
                 navigate("/", { replace: true, back: true });
               }}
             >
-              leave group
+              leave
             </Btn>
-          )}
-        </div>
-        {v.mine !== 0 && <p class="dim">you can leave once you're settled up.</p>}
+          </div>
+        </Pane>
       </main>
     </div>
   );
@@ -533,47 +551,59 @@ export function MeScreen() {
   const hint = installHint.value;
   return (
     <div class="screen">
-      <Top title="you" backTo="/" right={<Status />} />
-      <main class="scroll" ref={scrollRef}>
-        <p class="dim">{user.email}</p>
-        <form onSubmit={save}>
-          <label class="f" for="myname">
-            your name
-          </label>
-          <Field id="myname" value={name} maxLength={80} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
-          <label class="f" for="upi">
-            upi id <span class="dim">(so friends can pay you)</span>
-          </label>
-          <Field id="upi" value={upi} placeholder="name@bank" inputMode="email" autoCapitalize="off" onInput={(e) => setUpi((e.target as HTMLInputElement).value)} />
-          <div class="err" role="alert">
-            {err}
+      <main class="scroll banded" ref={scrollRef}>
+        <Band path="~/me" title={user.name} backTo="/" right={<Status />}>
+          <div class="id-row">
+            <span class="ini big" aria-hidden="true">
+              {monogram(user.name)}
+            </span>
+            <span class="ell">{user.email}</span>
           </div>
-          <Btn primary type="submit">
-            save
-          </Btn>
-        </form>
-        {user.is_admin && <AccessSection />}
+        </Band>
+        <Pane title="profile">
+          <form onSubmit={save}>
+            <label class="f" for="myname">
+              name
+            </label>
+            <Field id="myname" value={name} maxLength={80} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+            <label class="f" for="upi">
+              upi id
+            </label>
+            <Field id="upi" value={upi} placeholder="name@bank" inputMode="email" autoCapitalize="off" onInput={(e) => setUpi((e.target as HTMLInputElement).value)} />
+            <div class="err" role="alert">
+              {err}
+            </div>
+            <Btn primary class="wide" type="submit">
+              save
+            </Btn>
+          </form>
+        </Pane>
         {!standalone && hint && (
-          <>
-            <Rule label="install" />
+          <Pane title="app">
             {hint === "android" && canPrompt() ? (
-              <Btn primary onClick={() => promptInstall()}>
-                install app
+              <Btn primary class="wide" onClick={() => promptInstall()}>
+                install split
               </Btn>
             ) : (
-              <Btn href="/install">how to install</Btn>
+              <Btn class="wide" href="/install">
+                install split
+              </Btn>
             )}
-          </>
+          </Pane>
         )}
-        <Rule label="account" />
-        {confirmOut && (
-          <p class="neg">
-            {pending} change{pending > 1 ? "s haven't" : " hasn't"} reached the server yet. signing out deletes {pending > 1 ? "them" : "it"} from this device.
-          </p>
-        )}
-        <Btn danger armed={confirmOut} onClick={out}>
-          {confirmOut ? "sign out anyway" : "sign out"}
-        </Btn>
+        <Pane title="account">
+          {confirmOut && (
+            <p class="neg">
+              {pending} change{pending > 1 ? "s haven't" : " hasn't"} reached the server yet. signing out deletes {pending > 1 ? "them" : "it"} from this device.
+            </p>
+          )}
+          <Btn danger armed={confirmOut} class="wide" onClick={out}>
+            {confirmOut ? "sign out anyway" : "sign out"}
+          </Btn>
+        </Pane>
+        <p class="note foot-links">
+          <a href="/privacy">privacy policy</a>
+        </p>
       </main>
     </div>
   );
@@ -595,8 +625,10 @@ export function AdminScreen() {
   }
   return (
     <div class="screen">
-      <Top title="admin" backTo="/" right={<Status />} />
-      <main class="scroll" ref={scrollRef}>
+      <main class="scroll banded" ref={scrollRef}>
+        <Band path="~/admin" title="admin" backTo="/" right={<Status />}>
+          <div class="band-sub">who can sign in</div>
+        </Band>
         <AccessSection />
       </main>
     </div>
@@ -646,43 +678,63 @@ function AccessSection() {
   };
 
   return (
-    <section aria-label="access">
-      <Rule label="access" />
-      <p class="dim">only these google accounts can sign in.</p>
-      {list === null ? (
-        !err && <p class="dim">loading…</p>
-      ) : (
-        <div class="access">
-          {list.admins.map((a) => (
-            <div class="kv" key={`admin:${a}`}>
-              <span class="ell">{a}</span>
-              <span class="dim">admin</span>
-            </div>
-          ))}
-          {list.allowed.map((a) => (
-            <div class="kv" key={a.email}>
-              <span class="ell">{a.email}</span>
-              <Btn danger armed={confirm === a.email} disabled={busy} onClick={() => void remove(a.email)}>
-                {confirm === a.email ? "remove + sign out?" : "remove"}
-              </Btn>
-            </div>
-          ))}
-          {list.allowed.length === 0 && <p class="dim">no one else yet.</p>}
-        </div>
-      )}
-      <form onSubmit={allow}>
-        <label class="f" for="allow">
-          allow a google account
-        </label>
-        <Field id="allow" value={email} placeholder="friend@gmail.com" inputMode="email" autoCapitalize="off" autocomplete="off" spellcheck={false} maxLength={254} enterKeyHint="done" onInput={(e) => setEmail((e.target as HTMLInputElement).value)} />
+    <>
+      <Pane title="allow someone">
+        <form onSubmit={allow} class="add-row">
+          <label class="sr" for="allow">
+            google account to allow
+          </label>
+          <div style={{ flex: 1 }}>
+            <Field id="allow" value={email} placeholder="friend@gmail.com" inputMode="email" autoCapitalize="off" autocomplete="off" spellcheck={false} maxLength={254} enterKeyHint="done" onInput={(e) => setEmail((e.target as HTMLInputElement).value)} />
+          </div>
+          <Btn type="submit" primary disabled={busy}>
+            allow
+          </Btn>
+        </form>
         <div class="err" role="alert">
           {err}
         </div>
-        <Btn type="submit" disabled={busy}>
-          allow
-        </Btn>
-      </form>
-    </section>
+      </Pane>
+      <Pane title={list ? `who can sign in (${list.admins.length + list.allowed.length})` : "who can sign in"}>
+        {list === null ? (
+          !err && <p class="dim">loading…</p>
+        ) : (
+          <div class="access">
+            {list.admins.map((a) => (
+              <div class="kv person" key={`admin:${a}`}>
+                <span class="ini you" aria-hidden="true">
+                  {a.slice(0, 2).toUpperCase()}
+                </span>
+                <span class="ell">{a}</span>
+                <span class="r">
+                  <span class="tagk">admin</span>
+                </span>
+              </div>
+            ))}
+            {list.allowed.map((a) => (
+              <div class="kv person" key={a.email}>
+                <span class="ini" aria-hidden="true">
+                  {a.email.slice(0, 2).toUpperCase()}
+                </span>
+                <span class="ell">{a.email}</span>
+                <span class="r">
+                  <Btn
+                    danger
+                    class={confirm === a.email ? "" : "glyph"}
+                    armed={confirm === a.email}
+                    disabled={busy}
+                    label={`remove ${a.email}`}
+                    onClick={() => void remove(a.email)}
+                  >
+                    {confirm === a.email ? "remove?" : "×"}
+                  </Btn>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Pane>
+    </>
   );
 }
 
