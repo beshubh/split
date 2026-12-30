@@ -4,7 +4,7 @@ import { GroupScreen, Missing } from "./Group";
 import { Home, NewGroupSheet } from "./Home";
 import { Fragment } from "preact";
 import { path, route, screenKey } from "./router";
-import { ActivityScreen, ConflictsScreen, InfoScreen, InstallScreen, JoinScreen, LoginScreen, MeScreen } from "./Screens";
+import { ActivityScreen, AdminScreen, ConflictsScreen, InfoScreen, InstallScreen, JoinScreen, LoginScreen, MeScreen } from "./Screens";
 import { PaySheet, SettleScreen } from "./Settle";
 import { UpdateBar } from "./update";
 
@@ -46,6 +46,9 @@ export function App() {
       break;
     case "me":
       screen = <MeScreen />;
+      break;
+    case "admin":
+      screen = <AdminScreen />;
       break;
     case "install":
       screen = <InstallScreen />;

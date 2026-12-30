@@ -449,6 +449,30 @@ export function MeScreen() {
   );
 }
 
+/** Dedicated admin screen at /admin (linked from Home for admins only). */
+export function AdminScreen() {
+  const user = me.value;
+  if (!user?.is_admin) {
+    return (
+      <div class="screen">
+        <Top title="not found" backTo="/" />
+        <main class="scroll">
+          <Empty art={"  ┌───┐\n  │ ? │\n  └───┘"}>nothing here.</Empty>
+          <Btn href="/">home</Btn>
+        </main>
+      </div>
+    );
+  }
+  return (
+    <div class="screen">
+      <Top title="admin" backTo="/" right={<Status />} />
+      <main class="scroll" ref={scrollRef}>
+        <AccessSection />
+      </main>
+    </div>
+  );
+}
+
 /**
  * Admins only: who can sign in. Talks to the server directly (it needs a connection):
  * the allowlist isn't part of the offline data.

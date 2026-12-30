@@ -42,9 +42,23 @@ test("an admin manages who can sign in from /me", async ({ page }) => {
 
 test("people who aren't admins don't see the access section", async ({ page }) => {
   await signIn(page, "asha");
-  await page.goto("/me");
-  await expect(page.locator("#myname")).toBeVisible();
+  await expect(btn(page, "me")).toBeVisible();
+  await expect(page.locator(".top .btn", { hasText: "admin" })).toHaveCount(0);
+  await btn(page, "me").click();
+  await expect(page).toHaveURL(/\/me$/);
+  await expect(page.locator("#upi")).toBeVisible();
   await expect(page.locator("section[aria-label=access]")).toHaveCount(0);
+  await page.goto("/admin");
+  await expect(page.locator("section[aria-label=access]")).toHaveCount(0);
+});
+
+test("an admin sees the admin button on Home and opens /admin", async ({ page }) => {
+  await page.goto(`/api/auth/dev?email=${encodeURIComponent("shubh@funlabs.systems")}&name=shubh&next=/`);
+  await expect(btn(page, "me")).toBeVisible();
+  await expect(btn(page, "admin")).toBeVisible();
+  await btn(page, "admin").click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.locator("section[aria-label=access]")).toBeVisible();
 });
 
 test("a turned-away account is named, and another can be picked without losing the invite", async ({ page }) => {

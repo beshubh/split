@@ -8,6 +8,7 @@ export type Route =
   | { s: "home"; sheet?: "new" }
   | { s: "login" }
   | { s: "me" }
+  | { s: "admin" }
   | { s: "install" }
   | { s: "conflicts" }
   | { s: "join"; code?: string }
@@ -24,6 +25,7 @@ export function parse(path: string): Route {
   if (a === "new" && !b) return { s: "home", sheet: "new" };
   if (a === "login") return { s: "login" };
   if (a === "me") return { s: "me" };
+  if (a === "admin") return { s: "admin" };
   if (a === "install") return { s: "install" };
   if (a === "conflicts") return { s: "conflicts" };
   if (a === "join") return b ? { s: "join", code: decodeURIComponent(b) } : { s: "join" };

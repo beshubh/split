@@ -36,7 +36,7 @@ export async function promptInstall(): Promise<boolean> {
   await deferred.prompt();
   const { outcome } = await deferred.userChoice;
   deferred = null;
-  if (outcome === "accepted") installHint.value = null;
+  installHint.value = null;
   return outcome === "accepted";
 }
 

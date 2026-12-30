@@ -2,9 +2,9 @@ import { useState } from "preact/hooks";
 import { APP_NAME, CURRENCIES } from "../../../shared/constants";
 import * as rules from "../../../shared/rules";
 import { createGroup } from "../store/actions";
-import { everSynced, expenses, groups, groupView, totals } from "../store/state";
+import { everSynced, expenses, groups, groupView, me, totals } from "../store/state";
 import { Btn, Empty, Field, Money, Rule, Sheet, Status, Top } from "./components";
-import { installHint } from "./install";
+import { canPrompt, installHint, promptInstall } from "./install";
 import { holdKeyboard } from "./keyboard";
 import { link, navigate, scrollRef } from "./router";
 
@@ -37,7 +37,19 @@ export function Home() {
   const hint = installHint.value;
   return (
     <div class="screen">
-      <Top title={APP_NAME} logo right={<Status />} />
+      <Top
+        title={APP_NAME}
+        logo
+        right={
+          <>
+            <Status />
+            {me.value?.is_admin && <Btn href="/admin">admin</Btn>}
+            <Btn href="/me" label="profile and upi">
+              me
+            </Btn>
+          </>
+        }
+      />
       <main class="scroll" ref={scrollRef}>
         {Object.entries(t).map(([cur, v]) => (
           <div class="hero" key={cur}>
@@ -67,7 +79,14 @@ export function Home() {
         )}
         {hint && (
           <p class="dim">
-            <Btn href="/install">install app</Btn> {hint === "ios" ? `add ${APP_NAME} to your home screen` : "for offline use"}
+            {hint === "android" && canPrompt() ? (
+              <Btn primary onClick={() => void promptInstall()}>
+                install app
+              </Btn>
+            ) : (
+              <Btn href="/install">install app</Btn>
+            )}{" "}
+            {hint === "ios" ? `add ${APP_NAME} to your home screen` : "for offline use"}
           </p>
         )}
       </main>

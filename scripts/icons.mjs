@@ -12,11 +12,11 @@ const S = ["┌─┐", "└─┐", "└─┘"];
 
 /** content: share of the side the glyphs span (maskable icons keep to the central safe zone). */
 const icons = [
-  { file: "icon-192.png", size: 192, content: 0.62 },
-  { file: "icon-512.png", size: 512, content: 0.62 },
-  { file: "maskable-512.png", size: 512, content: 0.46 },
-  { file: "apple-touch-icon.png", size: 180, content: 0.58 },
-  { file: "favicon-32.png", size: 32, content: 0.86 },
+  { file: "icon-192.png", size: 192, content: 0.78 },
+  { file: "icon-512.png", size: 512, content: 0.78 },
+  { file: "maskable-512.png", size: 512, content: 0.64 },
+  { file: "apple-touch-icon.png", size: 180, content: 0.76 },
+  { file: "favicon-32.png", size: 32, content: 0.90 },
 ];
 
 const html = (size, content) => `<!doctype html><html><head><style>
@@ -24,7 +24,7 @@ const html = (size, content) => `<!doctype html><html><head><style>
 html, body { margin: 0; background: ${BG}; }
 #i { width: ${size}px; height: ${size}px; display: flex; align-items: center; justify-content: center; background: ${BG}; }
 #g { display: flex; align-items: center; }
-pre { margin: 0; font: 700 100px/1.52 m; color: ${ACC}; font-variant-ligatures: none; -webkit-text-stroke: 7px ${ACC}; }
+pre { margin: 0; font: 700 100px/1.52 m; color: ${ACC}; font-variant-ligatures: none; -webkit-text-stroke: 9px ${ACC}; }
 #c { width: 0.6em; height: 1.2em; background: ${FG}; font-size: 100px; margin-left: 0.18em; }
 </style></head><body><div id="i"><div id="g"><pre>${S.join("\n")}</pre><div id="c"></div></div></div>
 <script>
