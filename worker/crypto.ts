@@ -22,3 +22,12 @@ export async function sha256hex(s: string): Promise<string> {
 export async function sha256b64url(s: string): Promise<string> {
   return b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(s))));
 }
+
+export function newInviteCode(): string {
+  const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  const b = new Uint8Array(10);
+  crypto.getRandomValues(b);
+  let s = "";
+  for (const x of b) s += alphabet[x & 31];
+  return s;
+}

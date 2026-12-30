@@ -1,12 +1,19 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { getCookie } from "hono/cookie";
-import type { ApiErrorBody, Me, SyncRequest } from "../shared/api";
+import type { ApiErrorBody, Expense, Group, Me, Member } from "../shared/api";
 import { SESSION_COOKIE } from "../shared/constants";
-import { sha256hex } from "./crypto";
+import { isUuid, uuidv7 } from "../shared/id";
+import { normalizeInvite } from "../shared/invite";
+import * as rules from "../shared/rules";
+import { auth } from "./auth";
+import { newInviteCode, sha256hex } from "./crypto";
 import * as db from "./db";
-import { ApiError } from "./errors";
+import { ApiError, badRequest, notFound } from "./errors";
 
 type AppEnv = { Bindings: CloudflareBindings; Variables: { user: Me } };
+type C = Context<AppEnv>;
+
+const MAX_BODY = 64 * 1024;
 
 const app = new Hono<AppEnv>().basePath("/api");
 
@@ -17,7 +24,7 @@ app.onError((err, c) => {
     return c.json(body, err.status);
   }
   console.error(err);
-  return c.json({ error: { code: "internal", message: "internal error" } } satisfies ApiErrorBody, 500);
+  return c.json({ error: { code: "internal", message: "something went wrong" } } satisfies ApiErrorBody, 500);
 });
 
 app.use("*", async (c, next) => {
@@ -25,8 +32,18 @@ app.use("*", async (c, next) => {
   c.header("Cache-Control", "no-store");
 });
 
+// Cross-site requests can't change anything: every mutating request must come from our own origin.
 app.use("*", async (c, next) => {
-  if (c.req.path.startsWith("/api/auth/")) return next();
+  const m = c.req.method;
+  if (m !== "GET" && m !== "HEAD" && c.req.header("Origin") !== new URL(c.req.url).origin) {
+    throw new ApiError(403, "bad_origin", "request from another site");
+  }
+  return next();
+});
+
+app.route("/auth", auth);
+
+app.use("*", async (c, next) => {
   const token = getCookie(c, SESSION_COOKIE);
   const user = token ? await db.userBySession(c.env.DB, await sha256hex(token), Date.now()) : null;
   if (!user) throw new ApiError(401, "unauthenticated", "sign in first");
@@ -34,9 +51,58 @@ app.use("*", async (c, next) => {
   return next();
 });
 
+async function json(c: C): Promise<Record<string, unknown>> {
+  const len = Number(c.req.header("Content-Length") ?? 0);
+  if (len > MAX_BODY) throw new ApiError(413, "too_large", "request body too large");
+  const text = await c.req.text();
+  if (text.length > MAX_BODY) throw new ApiError(413, "too_large", "request body too large");
+  let v: unknown;
+  try {
+    v = text ? JSON.parse(text) : {};
+  } catch {
+    throw badRequest("body must be JSON");
+  }
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw badRequest("body must be a JSON object");
+  return v as Record<string, unknown>;
+}
+
+function ok<T>(r: rules.Result<T>, field?: string): T {
+  if (!r.ok) throw badRequest(field ? `${field}: ${r.error}` : r.error);
+  return r.value;
+}
+
+const uuidParam = (v: string | undefined) => {
+  if (!isUuid(v)) throw notFound();
+  return v;
+};
+
+/** The caller's view of the group. Missing and forbidden look the same: 404. */
+async function visibleGroup(c: C, id: string): Promise<Group> {
+  const g = await db.groupForUser(c.env.DB, uuidParam(id), c.get("user").id);
+  if (!g) throw notFound("no such group");
+  return g;
+}
+
+/**
+ * A guarded write came back rejected. Work out why: a replay of our own mutation (fine),
+ * someone else's mutation id, or a failed precondition.
+ */
+async function replayed(c: C, mutationId: string): Promise<boolean> {
+  const owner = await db.mutationOwner(c.env.DB, mutationId);
+  if (owner === null) return false;
+  if (owner !== c.get("user").id) throw new ApiError(409, "duplicate_mutation", "that mutation id was already used");
+  return true;
+}
+
+// ---------- sync ----------
+
 app.post("/sync", async (c) => {
-  const body = await c.req.json<SyncRequest>();
-  const since = body && typeof body.groups === "object" && body.groups !== null ? body.groups : {};
+  const body = await json(c);
+  const raw = body.groups;
+  const since: Record<string, number> = {};
+  if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw)) if (isUuid(k) && rules.isMinor(v)) since[k] = v;
+  }
   const user = c.get("user");
   const res = await db.sync(c.env.DB, user.id, since);
   // Assembled by hand: the expense JSON comes from SQLite and is passed through untouched.
@@ -44,8 +110,240 @@ app.post("/sync", async (c) => {
   return c.body(out, 200, { "Content-Type": "application/json" });
 });
 
+// ---------- me ----------
+
+app.get("/me", (c) => c.json(c.get("user")));
+
+app.patch("/me", async (c) => {
+  const body = await json(c);
+  const patch: { name?: string; upi_id?: string | null } = {};
+  if (body.name !== undefined) patch.name = ok(rules.userName(body.name), "name");
+  if (body.upi_id !== undefined) patch.upi_id = ok(rules.upiId(body.upi_id), "upi_id");
+  if (!Object.keys(patch).length) throw badRequest("nothing to change");
+  return c.json(await db.updateMe(c.env.DB, c.get("user").id, patch));
+});
+
+// ---------- groups ----------
+
+app.post("/groups", async (c) => {
+  const body = await json(c);
+  const user = c.get("user");
+  const mutationId = ok(rules.mutationId(body));
+  if (!isUuid(body.id) || !isUuid(body.member_id)) throw badRequest("id and member_id must be UUIDs");
+  const name = ok(rules.groupName(body.name), "name");
+  const currency = ok(rules.currency(body.currency ?? "INR"), "currency");
+  const memberName = user.name.slice(0, 40).trim() || "me";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const done = await db.createGroup(
+      c.env.DB,
+      { mutationId, userId: user.id, groupId: body.id, memberId: body.member_id, name, currency, memberName, inviteCode: newInviteCode(), activityId: uuidv7() },
+      Date.now(),
+    );
+    if (done || (await replayed(c, mutationId))) {
+      const g = await db.groupForUser(c.env.DB, body.id, user.id);
+      if (g) return c.json(g, done ? 201 : 200);
+      break;
+    }
+    // Most likely an invite code collision; a taken group id fails again and lands below.
+  }
+  throw new ApiError(409, "id_taken", "that group id is already in use");
+});
+
+app.patch("/groups/:id", async (c) => {
+  const g = await visibleGroup(c, c.req.param("id"));
+  const body = await json(c);
+  const mutationId = ok(rules.mutationId(body));
+  const name = body.name === undefined ? undefined : ok(rules.groupName(body.name), "name");
+  if (body.archived !== undefined && typeof body.archived !== "boolean") throw badRequest("archived must be true or false");
+  const archived = body.archived as boolean | undefined;
+  if (name === undefined && archived === undefined) throw badRequest("nothing to change");
+  const done = await db.updateGroup(
+    c.env.DB,
+    { mutationId, userId: c.get("user").id, groupId: g.id, memberId: g.my_member_id, name, archived, activityId: uuidv7() },
+    Date.now(),
+  );
+  if (!done && !(await replayed(c, mutationId))) throw new ApiError(403, "forbidden", "you are no longer in this group");
+  return c.json(await visibleGroup(c, g.id));
+});
+
+app.post("/groups/:id/invite/rotate", async (c) => {
+  const g = await visibleGroup(c, c.req.param("id"));
+  const mutationId = ok(rules.mutationId(await json(c)));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const done = await db.rotateInvite(
+      c.env.DB,
+      { mutationId, userId: c.get("user").id, groupId: g.id, memberId: g.my_member_id, code: newInviteCode(), activityId: uuidv7() },
+      Date.now(),
+    );
+    if (done || (await replayed(c, mutationId))) return c.json(await visibleGroup(c, g.id));
+  }
+  throw new ApiError(403, "forbidden", "you are no longer in this group");
+});
+
+// ---------- members ----------
+
+app.post("/groups/:id/members", async (c) => {
+  const g = await visibleGroup(c, c.req.param("id"));
+  const body = await json(c);
+  const mutationId = ok(rules.mutationId(body));
+  if (!isUuid(body.id)) throw badRequest("id must be a UUID");
+  const name = ok(rules.memberName(body.name), "name");
+  const done = await db.addMember(
+    c.env.DB,
+    { mutationId, userId: c.get("user").id, groupId: g.id, byMemberId: g.my_member_id, memberId: body.id, name, activityId: uuidv7() },
+    Date.now(),
+  );
+  if (!done && !(await replayed(c, mutationId))) throw new ApiError(409, "group_full", "the group is full or that id is taken");
+  const m: Partial<Member> = { id: body.id, group_id: g.id, name };
+  return c.json(m, done ? 201 : 200);
+});
+
+app.delete("/groups/:id/members/:mid", async (c) => {
+  const g = await visibleGroup(c, c.req.param("id"));
+  const memberId = uuidParam(c.req.param("mid"));
+  const mutationId = ok(rules.mutationId(await json(c)));
+  const target = await db.memberInGroup(c.env.DB, memberId, g.id);
+  if (!target) throw notFound("no such member");
+  if (target.removed_at !== null) return c.json({ ok: true });
+  const done = await db.removeMember(
+    c.env.DB,
+    { mutationId, userId: c.get("user").id, groupId: g.id, byMemberId: g.my_member_id, memberId, activityId: uuidv7() },
+    Date.now(),
+  );
+  if (!done && !(await replayed(c, mutationId))) {
+    const bal = await db.memberBalance(c.env.DB, memberId);
+    if (bal !== 0) throw new ApiError(409, "balance_not_zero", "settle up first: only people at zero can be removed");
+    throw new ApiError(403, "forbidden", "you are no longer in this group");
+  }
+  return c.json({ ok: true });
+});
+
+// ---------- invites ----------
+
+const inviteParam = (v: string | undefined) => {
+  const code = normalizeInvite(v ?? "");
+  if (!code) throw notFound("no such invite");
+  return code;
+};
+
+app.get("/invites/:code", async (c) => {
+  const p = await db.invitePreview(c.env.DB, inviteParam(c.req.param("code")), c.get("user").id);
+  if (!p) throw notFound("no such invite");
+  return c.json(p);
+});
+
+app.post("/invites/:code/join", async (c) => {
+  const code = inviteParam(c.req.param("code"));
+  const user = c.get("user");
+  const body = await json(c);
+  const mutationId = ok(rules.mutationId(body));
+  const claim = body.claim ?? null;
+  if (claim !== null && !isUuid(claim)) throw badRequest("claim must be a member id");
+  if (!isUuid(body.member_id)) throw badRequest("member_id must be a UUID");
+  const g = await db.groupByInvite(c.env.DB, code);
+  if (!g) throw notFound("no such invite");
+  const memberId = await db.join(
+    c.env.DB,
+    { mutationId, userId: user.id, groupId: g.id, claim, newMemberId: body.member_id, name: user.name.slice(0, 40).trim() || "friend", activityId: uuidv7() },
+    Date.now(),
+  );
+  if (memberId === null) {
+    if (await replayed(c, mutationId)) {
+      const mine = await db.groupForUser(c.env.DB, g.id, user.id);
+      if (mine) return c.json({ group_id: g.id, member_id: mine.my_member_id });
+    }
+    throw new ApiError(409, "claim_taken", "someone already claimed that name, or the group is full");
+  }
+  return c.json({ group_id: g.id, member_id: memberId });
+});
+
+// ---------- expenses ----------
+
+/** Replays and rejected guards share this ending: 200 with current state, 403, or 409 with the server copy. */
+async function expenseRejected(c: C, mutationId: string, expenseId: string, groupId: string): Promise<Response> {
+  if (await replayed(c, mutationId)) {
+    const cur = await db.expenseById(c.env.DB, expenseId);
+    if (cur) return c.json(cur);
+  }
+  if (!(await db.groupForUser(c.env.DB, groupId, c.get("user").id))) throw new ApiError(403, "forbidden", "you are no longer in this group");
+  throw new ApiError(409, "conflict", "this expense changed since you opened it", await db.expenseById(c.env.DB, expenseId));
+}
+
+app.post("/groups/:id/expenses", async (c) => {
+  const groupId = uuidParam(c.req.param("id"));
+  const user = c.get("user");
+  const body = await json(c);
+  const mutationId = ok(rules.mutationId(body));
+  const ctx = await db.writeContext(c.env.DB, { groupId, expenseId: isUuid(body.id) ? body.id : uuidv7(), userId: user.id, mutationId });
+  if (ctx.mutationBy !== null) {
+    if (ctx.mutationBy !== user.id) throw new ApiError(409, "duplicate_mutation", "that mutation id was already used");
+    if (ctx.existing && ctx.me) return c.json(ctx.existing);
+  }
+  if (!ctx.me) throw notFound("no such group");
+  const w = ok(rules.expenseWrite(body, ctx.active, { needBase: false }));
+  if (ctx.existing) throw new ApiError(409, "id_taken", "an expense with that id already exists", ctx.existing.group_id === groupId ? ctx.existing : null);
+  const created = await db.createExpense(c.env.DB, user.id, groupId, ctx.me, w, uuidv7(), Date.now());
+  if (!created) return expenseRejected(c, mutationId, w.id, groupId);
+  return c.json(created, 201);
+});
+
+async function loadForChange(c: C) {
+  const id = uuidParam(c.req.param("id"));
+  const user = c.get("user");
+  const body = await json(c);
+  const mutationId = ok(rules.mutationId(body));
+  const ctx = await db.writeContext(c.env.DB, { groupId: null, expenseId: id, userId: user.id, mutationId });
+  if (!ctx.existing || !ctx.me) throw notFound("no such expense");
+  if (ctx.mutationBy !== null) {
+    if (ctx.mutationBy !== user.id) throw new ApiError(409, "duplicate_mutation", "that mutation id was already used");
+    return { done: ctx.existing } as const;
+  }
+  return { id, body, mutationId, me: ctx.me, existing: ctx.existing, active: ctx.active } as const;
+}
+
+function assertFresh(existing: Expense, base: number) {
+  if (existing.deleted_at !== null) throw new ApiError(409, "conflict", "this expense was deleted", existing);
+  if (existing.version !== base) throw new ApiError(409, "conflict", "this expense changed since you opened it", existing);
+}
+
+app.put("/expenses/:id", async (c) => {
+  const r = await loadForChange(c);
+  if ("done" in r) return c.json(r.done);
+  // People already on the expense stay allowed even if they've since left the group.
+  const allowed = new Set([...r.active, ...r.existing.shares.map((s) => s.member_id)]);
+  const w = ok(rules.expenseWrite(r.body, allowed, { needBase: true }));
+  if (w.id !== r.id) throw badRequest("id in the body doesn't match the URL");
+  if (w.kind !== r.existing.kind) throw badRequest("can't turn an expense into a settlement or back");
+  const base = w.base_version!;
+  assertFresh(r.existing, base);
+  const updated = await db.updateExpense(c.env.DB, c.get("user").id, r.me, r.existing, { ...w, base_version: base }, uuidv7(), Date.now());
+  if (!updated) return expenseRejected(c, r.mutationId, r.id, r.existing.group_id);
+  return c.json(updated);
+});
+
+app.delete("/expenses/:id", async (c) => {
+  const r = await loadForChange(c);
+  if ("done" in r) return c.json(r.done);
+  const d = ok(rules.expenseDelete(r.body));
+  assertFresh(r.existing, d.base_version);
+  const deleted = await db.deleteExpense(c.env.DB, c.get("user").id, r.me, r.existing, d.mutation_id, d.base_version, uuidv7(), Date.now());
+  if (!deleted) return expenseRejected(c, r.mutationId, r.id, r.existing.group_id);
+  return c.json(deleted);
+});
+
+// ---------- activity ----------
+
+app.get("/groups/:id/activity", async (c) => {
+  const g = await visibleGroup(c, c.req.param("id"));
+  const q = c.req.query("before");
+  const before = q === undefined ? Number.MAX_SAFE_INTEGER : Number(q);
+  if (!rules.isMinor(before)) throw badRequest("before must be a timestamp");
+  const items = await db.activity(c.env.DB, g.id, before);
+  return c.json({ items, next_before: items.length ? items[items.length - 1]!.created_at : null });
+});
+
 app.all("*", () => {
-  throw new ApiError(404, "not_found", "no such route");
+  throw notFound("no such route");
 });
 
 export default app;
