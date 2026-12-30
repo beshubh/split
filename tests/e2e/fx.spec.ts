@@ -38,6 +38,15 @@ test("EUR (exact split) and JPY (card-statement total) in an INR group: the othe
   await a.goto(`/g/${gid}`);
   await expect(a.locator(".tags-ppl")).toContainText("bo");
 
+  // Picking a foreign currency before typing an amount shows the live rate cleanly (no "= ?").
+  await btn(a, "+ add").click();
+  await a.locator("button.pre").click();
+  await a.fill("#cur-q", "eur");
+  await a.locator(".cur-row", { hasText: /^EUR/ }).first().click();
+  await expect(a.locator(".fx-line")).not.toContainText("= ?");
+  await shownRate(a, "EUR");
+  await a.locator(".sheet-head .btn.glyph").click();
+
   // €50.00: asha 30, bo 20, in euros.
   await foreignExpense(a, "50", "dinner", "eur", "EUR");
   const eurRate = await shownRate(a, "EUR");

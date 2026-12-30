@@ -197,7 +197,8 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
         : rate
           ? convertMinor(origMinor, ecur, cur, rate)
           : null;
-  const usedRate = foreign && origMinor && groupMinor ? (over?.kind === "total" ? impliedRate(origMinor, ecur, groupMinor, cur) : rate) : null;
+  const displayRate = foreign ? (origMinor && groupMinor && over?.kind === "total" ? impliedRate(origMinor, ecur, groupMinor, cur) : rate) : null;
+  const usedRate = foreign && origMinor && groupMinor ? displayRate : null;
   const fxFields = foreign && origMinor && usedRate ? { orig_currency: ecur, orig_amount: origMinor, fx_rate: usedRate } : { orig_currency: null, orig_amount: null, fx_rate: null };
 
   const built = (() => {
@@ -329,14 +330,26 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
         )}
         {foreign && (
           <p class="fx-line">
-            = <b>{groupMinor ? formatMoney(groupMinor, cur) : "?"}</b>
-            {usedRate && (
+            {origMinor ? (
               <>
-                {" "}
-                · 1 {ecur} = {currencyInfo(cur).symbol.trim()}
-                {rateText(usedRate)}
+                = <b>{groupMinor ? formatMoney(groupMinor, cur) : "?"}</b>
+                {displayRate && (
+                  <>
+                    {" "}
+                    · 1 {ecur} = {currencyInfo(cur).symbol.trim()}
+                    {rateText(displayRate)}
+                    {approx && !over ? " (latest)" : ""}
+                  </>
+                )}
+              </>
+            ) : displayRate ? (
+              <>
+                1 {ecur} = {currencyInfo(cur).symbol.trim()}
+                {rateText(displayRate)}
                 {approx && !over ? " (latest)" : ""}
               </>
+            ) : (
+              "fetching rate…"
             )}{" "}
             ·{" "}
             <Tok part="fx" open={open} setOpen={setOpen}>
@@ -353,7 +366,7 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
               id="fx-rate"
               inputMode="decimal"
               pre={currencyInfo(cur).symbol.trim()}
-              value={over?.kind === "rate" ? over.text : usedRate ? String(usedRate) : ""}
+              value={over?.kind === "rate" ? over.text : displayRate ? String(displayRate) : ""}
               onInput={(ev) => setOver({ kind: "rate", text: (ev.target as HTMLInputElement).value })}
             />
             <label class="f" for="fx-total">
