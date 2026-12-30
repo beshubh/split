@@ -53,8 +53,57 @@ export async function apiFrom<T>(page: Page, method: string, path: string, body?
   ) as Promise<T>;
 }
 
+/**
+ * Waits until every change made so far is saved on the device and sent, and a sync has settled.
+ * The status alone isn't enough right after a tap: it reads "ok" until the write lands.
+ */
 export async function waitIdle(page: Page) {
+  // On the dev server the store modules can be imported; the production preview has only bundles.
+  if (new URL(page.url()).port === "5180") {
+    await page.evaluate(() => {
+      const path = "/web/src/store/commit.ts"; // served by Vite in the browser, not resolved here
+      return import(path).then((m: { settled: () => Promise<void> }) => m.settled());
+    });
+  }
   await expect(page.locator(".status").first()).toHaveText(/ok/, { timeout: 25_000 });
 }
 
 export type { BrowserContext };
+
+/** The server's copy of one group (members + live expenses): what D1 actually holds. */
+export async function serverGroup(page: Page, gid: string) {
+  const s = await apiFrom<import("../../shared/api").SyncResponse>(page, "POST", "/sync", { groups: {} });
+  const d = s.groups.find((g) => g.group.id === gid);
+  return d ? { group: d.group, members: d.members, expenses: d.expenses.filter((e) => e.deleted_at === null), all: d.expenses } : null;
+}
+
+/** A group with extra people added by name (not joined), all saved on the server. */
+export async function groupWith(page: Page, name: string, others: string[]): Promise<string> {
+  const gid = await newGroup(page, name);
+  await page.goto(`/g/${gid}/info`);
+  for (const o of others) {
+    await page.fill("#addname", o);
+    await btn(page, "add").click();
+    await expect(page.locator(".kv", { hasText: o })).toBeVisible();
+  }
+  await waitIdle(page);
+  await page.goto(`/g/${gid}`);
+  return gid;
+}
+
+/** Opens "+ add", fills the amount and description, and expands the details. */
+export async function startExpense(page: Page, amount: string, desc: string) {
+  await btn(page, "+ add").click();
+  await page.fill("#amt", amount);
+  await page.fill("#desc", desc);
+  await page.locator(".summary-line .pick").click();
+}
+
+export const chip = (page: Page, group: "payer-l" | "mode-l" | "from-l" | "to-l" | "who-l", text: string | RegExp) =>
+  page.locator(`[aria-labelledby=${group}] .pick`, { hasText: text });
+
+/** Owed and paid per member name, for one expense on the server. */
+export function sharesByName(members: { id: string; name: string }[], shares: { member_id: string; paid: number; owed: number }[]) {
+  const name = (id: string) => members.find((m) => m.id === id)?.name ?? id;
+  return Object.fromEntries(shares.map((s) => [name(s.member_id), { paid: s.paid, owed: s.owed }]));
+}

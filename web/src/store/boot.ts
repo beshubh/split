@@ -7,7 +7,8 @@ import { api } from "./api";
 import { ALL, db, setMeta } from "./idb";
 import { apply } from "./local";
 import { loadConflicts } from "./outbox";
-import { everSynced, loaded, me } from "./state";
+import { markSessionReady, resetDevice } from "./session";
+import { everSynced, loaded, me, net } from "./state";
 import { startSync } from "./sync";
 
 export async function boot(groupVisible: () => boolean) {
@@ -34,11 +35,24 @@ export async function boot(groupVisible: () => boolean) {
   // The first frame painted with local data: what the warm-start budget measures.
   requestAnimationFrame(() => performance.mark("split:ready"));
 
-  if (!me.value) {
+  // Confirm who the session belongs to before anything is sent or pulled. The cookie may be
+  // another account's now (a Google account switch without signing out).
+  if (navigator.onLine || !me.value) {
     const r = await api<Me>("GET", "/me");
-    if (!r.ok) return; // Signed out, or offline before the first sign-in: the login screen shows.
-    me.value = r.data;
-    await setMeta("me", r.data).catch(() => undefined);
+    if (r.ok) {
+      if (me.value && me.value.id !== r.data.id) await resetDevice(r.data);
+      else {
+        me.value = r.data;
+        await setMeta("me", r.data).catch(() => undefined);
+      }
+    } else if (r.status === 401 && me.value) {
+      net.value = "signed-out";
+    } else if (!me.value) {
+      // Signed out, or offline before the first sign-in: the login screen shows.
+      markSessionReady();
+      return;
+    }
   }
+  markSessionReady();
   startSync(groupVisible);
 }

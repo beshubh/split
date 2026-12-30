@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "./fixtures";
 import { readFileSync, writeFileSync } from "node:fs";
 import { addExpense, newGroup, signIn, waitIdle } from "./helpers";
 

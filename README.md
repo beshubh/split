@@ -101,6 +101,14 @@ The API tests include, for every route, a request from a stranger and from a for
 - opening in airplane mode from the service worker; `/api/` never served from cache
 - the update bar: waits for a tap, disabled while a form is open
 - warm start and scrolling with 2,000 expenses
+- **every feature, end to end** (`groups`, `join`, `expenses`, `settle`, `profile` specs), checked against what D1 holds:
+  - groups: create, rename, archive, leave, invite codes; people: add, remove, claim, rejoin
+  - joining: by link signed in or out, by typed code or pasted link; already a member on an unsynced device; switching Google accounts without signing out
+  - expenses: all four split modes, another payer, dates, edit, delete, history
+  - settling up: suggested and custom payments, the UPI round trip, editing and deleting a payment
+  - profile and UPI propagation, sign-out, admin revocation, `/privacy`, back navigation
+
+Every e2e test also fails on any uncaught error or `console.error` in any page (`tests/e2e/fixtures.ts`).
 
 ## Deploy
 

@@ -8,7 +8,7 @@
     "preview": "vite build && vite preview",
     "deploy": "vite build && wrangler deploy",
     "types": "wrangler types --env-interface CloudflareBindings --strict-vars=false worker/worker-configuration.d.ts",
-    "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.tests.json && tsc -p tsconfig.web.json",
+    "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.tests.json && tsc -p tsconfig.web.json && tsc -p tsconfig.e2e.json",
     "test": "vitest run",
     "db:migrate": "wrangler d1 migrations apply split --local",
     "db:migrate:remote": "wrangler d1 migrations apply split --remote",

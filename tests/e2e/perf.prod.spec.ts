@@ -3,7 +3,7 @@
  *   warm start (service worker + IndexedDB) < 500 ms with the CPU throttled 4x,
  *   and the ledger scrolls at 60 fps.
  */
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page, test } from "./fixtures";
 import type { SyncResponse } from "../../shared/api";
 import { apiFrom, newGroup, signIn, waitIdle } from "./helpers";
 

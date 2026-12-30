@@ -120,7 +120,5 @@ export async function previewInvite(code: string) {
 
 /** Needs the network: the server decides who gets which name. */
 export async function joinInvite(code: string, claim: string | null) {
-  const r = await api<{ group_id: string; member_id: string }>("POST", `/invites/${encodeURIComponent(code)}/join`, { mutation_id: uuidv7(), member_id: uuidv7(), claim });
-  if (!r.ok) say(r.message);
-  return r;
+  return api<{ group_id: string; member_id: string }>("POST", `/invites/${encodeURIComponent(code)}/join`, { mutation_id: uuidv7(), member_id: uuidv7(), claim });
 }

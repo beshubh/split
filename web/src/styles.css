@@ -145,11 +145,41 @@ a {
 .top {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   min-height: 52px;
-  padding: var(--safe-top) calc(var(--pad) - 8px) 0;
-  padding-top: calc(var(--safe-top) + 4px);
+  padding: calc(var(--safe-top) + 10px) calc(var(--pad) - 6px) 4px;
   flex: none;
+  /* Solid, above the scrolling content: nothing shows through under the status bar. */
+  position: relative;
+  z-index: 2;
+  background: var(--bg);
+}
+/* Tighter up here so a title, the status and two buttons fit a 320 px phone: the buttons and
+   status never shrink (no overlap); the title gives way, with an ellipsis. */
+.top > * {
+  flex-shrink: 0;
+}
+.top h1 {
+  flex: 1 1 auto;
+  min-width: 4ch;
+}
+.top .btn {
+  padding-left: 5px;
+  padding-right: 5px;
+}
+.top .btn::before {
+  content: "[";
+}
+.top .btn::after {
+  content: "]";
+}
+.top .btn.bare::before,
+.top .btn.bare::after {
+  content: none;
+}
+.top .status {
+  white-space: nowrap;
+  padding: 0 6px;
 }
 .top h1 {
   flex: 1;

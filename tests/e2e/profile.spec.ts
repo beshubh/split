@@ -1,0 +1,144 @@
+/** You: name and UPI id reach your groups; signing out; the admin page; revocation; privacy; navigation. */
+import { expect, test } from "./fixtures";
+import { addExpense, apiFrom, btn, groupWith, inviteCode, join, newGroup, serverGroup, signIn, startExpense, waitIdle } from "./helpers";
+
+test("a new name and UPI id show up for the rest of the group", async ({ browser }) => {
+  const a = await (await browser.newContext()).newPage();
+  await signIn(a, "asha");
+  const gid = await newGroup(a, "flat");
+  const code = await inviteCode(a, gid);
+  const b = await (await browser.newContext()).newPage();
+  await signIn(b, "bo");
+  await join(b, code);
+  await b.goto("/me");
+  await b.fill("#myname", "bo kumar");
+  await b.fill("#upi", "bo@ybl");
+  await btn(b, "save").click();
+  await waitIdle(b);
+  await b.reload();
+  await expect(b.locator("#myname")).toHaveValue("bo kumar");
+  await expect(b.locator("#upi")).toHaveValue("bo@ybl");
+  const g = (await serverGroup(a, gid))!;
+  const bo = g.members.find((m) => m.user_id !== null && m.id !== g.group.my_member_id)!;
+  expect(bo.name).toBe("bo kumar");
+  expect(bo.upi_id).toBe("bo@ybl");
+  await a.goto(`/g/${gid}/info`);
+  await expect(a.locator(".kv", { hasText: "bo kumar" })).toBeVisible();
+});
+
+test("a bad UPI id is refused with a reason", async ({ page }) => {
+  await signIn(page, "asha");
+  await page.goto("/me");
+  await page.fill("#upi", "not a upi");
+  await btn(page, "save").click();
+  await expect(page.locator(".err")).toContainText(/upi id/i);
+});
+
+test("sign out: back to the login screen, nothing left on the device", async ({ page }) => {
+  await signIn(page, "asha");
+  await newGroup(page, "secret trip");
+  await waitIdle(page);
+  await page.goto("/me");
+  await btn(page, "sign out").click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(btn(page, "sign in with google")).toBeVisible();
+  await page.goto("/");
+  await expect(btn(page, "sign in with google")).toBeVisible();
+  // The login screen opens a fresh, empty database; none of the old data is in it.
+  const left = await page.evaluate(
+    () =>
+      new Promise<number>((res) => {
+        const o = indexedDB.open("split-v1");
+        o.onsuccess = () => {
+          const t = o.result.transaction(["groups", "expenses", "members", "meta"]).objectStore("groups").count();
+          t.onsuccess = () => res(t.result);
+        };
+      }),
+  );
+  expect(left).toBe(0);
+});
+
+test("sign out with unsynced changes warns first", async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await signIn(page, "asha");
+  const gid = await groupWith(page, "flat", ["bo"]);
+  await ctx.setOffline(true);
+  await startExpense(page, "10", "offline thing");
+  await btn(page, "save").click();
+  await page.locator(".status").click();
+  await expect(page).toHaveURL(/\/me$/);
+  await btn(page, "sign out").click();
+  await expect(page.locator("main")).toContainText("1 change hasn't reached the server yet");
+  await expect(btn(page, "sign out anyway")).toBeVisible();
+  void gid;
+});
+
+test("an admin revoking an account signs it out at once", async ({ browser }) => {
+  const admin = await (await browser.newContext()).newPage();
+  await admin.goto(`/api/auth/dev?email=${encodeURIComponent("shubh@funlabs.systems")}&name=shubh&next=/admin`);
+  const email = `guest-${Date.now()}@e2e.local`;
+  await admin.fill("#allow", email);
+  await btn(admin, "allow").click();
+  await expect(admin.locator(".kv", { hasText: email })).toBeVisible();
+
+  const guest = await (await browser.newContext()).newPage();
+  await guest.goto(`/api/auth/dev?email=${encodeURIComponent(email)}&name=guest&next=/`);
+  await expect(guest.locator(".status")).toHaveText(/ok/);
+
+  const row = admin.locator(".kv", { hasText: email });
+  await row.locator(".btn").click();
+  await row.locator(".btn").click();
+  await expect(row).toHaveCount(0);
+
+  expect(await guest.evaluate(() => fetch("/api/me").then((r) => r.status))).toBe(401);
+  await guest.reload();
+  await expect(guest.locator(".status")).toHaveText(/signed out/);
+  await guest.locator(".status").click();
+  await expect(btn(guest, "sign in with google")).toBeVisible();
+});
+
+test("the admin page is only for admins", async ({ page }) => {
+  await signIn(page, "asha");
+  await page.goto("/admin");
+  await expect(page.locator(".top h1")).toHaveText("not found");
+  await page.goto("/");
+  await expect(btn(page, "admin")).toHaveCount(0);
+});
+
+test("the privacy page is public, and linked from sign-in", async ({ page }) => {
+  const r = await page.goto("/privacy");
+  expect(r?.status()).toBe(200);
+  await expect(page.locator("body")).toContainText(/privacy/i);
+  await page.goto("/login");
+  await page.locator("a", { hasText: "privacy policy" }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+});
+
+test("back closes a sheet first, then the screen; deep links open sheets", async ({ page }) => {
+  await signIn(page, "asha");
+  const gid = await groupWith(page, "flat", ["bo"]);
+  await addExpense(page, "10", "tea");
+  await waitIdle(page);
+  await btn(page, "+ add").click();
+  await expect(page.locator(".sheet")).toBeVisible();
+  await page.goBack();
+  await expect(page.locator(".sheet")).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`/g/${gid}$`));
+  await page.locator(".entry", { hasText: "tea" }).click();
+  await expect(page.locator(".sheet")).toBeVisible();
+  await page.goBack();
+  await expect(page.locator(".sheet")).toHaveCount(0);
+  // Then back through the screens (groupWith came via the info screen).
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/g/${gid}/info$`));
+  // A cold open straight onto a sheet's URL.
+  await page.goto(`/g/${gid}/add`);
+  await expect(page.locator(".sheet")).toBeVisible();
+  await expect(page.locator(".top h1")).toHaveText("flat");
+  // A path that isn't anything.
+  await page.goto("/nope/nothing");
+  await expect(page.locator(".top h1")).toHaveText("not found");
+  const me = await apiFrom<{ email: string }>(page, "GET", "/me");
+  expect(me.email).toContain("asha");
+});

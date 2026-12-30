@@ -4,6 +4,7 @@ import { groupView, type GroupView, type LocalExpense, memberName } from "../sto
 import { Btn, Empty, Money, Rule, Status, Top } from "./components";
 import { dayLabel } from "./format";
 import { holdKeyboard } from "./keyboard";
+import { GroupPending, useGroup } from "./loading";
 import { link, navigate, scrollRef } from "./router";
 
 type Item = { k: "day"; key: string; label: string } | { k: "e"; key: string; e: LocalExpense };
@@ -134,14 +135,14 @@ function Ledger({ v, scroller }: { v: GroupView; scroller: HTMLElement | null })
 }
 
 export function GroupScreen({ gid }: { gid: string }) {
-  const v = groupView(gid).value;
+  const { v, state } = useGroup(gid);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   // Stable, so it only runs on mount and unmount (an inline ref would run on every render).
   const onScroller = useCallback((el: HTMLElement | null) => {
     scrollRef(el);
     setScroller(el);
   }, []);
-  if (!v) return <Missing />;
+  if (!v) return <GroupPending state={state} />;
   const cur = v.group.currency;
   const settled = v.mine === 0;
   return (

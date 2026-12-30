@@ -18,6 +18,15 @@ export type Route =
   | { s: "activity"; gid: string }
   | { s: "missing" };
 
+/** A malformed escape in a pasted URL (/join/%E0%A4) must not throw. */
+function safeDecode(v: string): string {
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return v;
+  }
+}
+
 export function parse(path: string): Route {
   const p = path.split("?")[0]!.split("/").filter(Boolean);
   const [a, b, c, d, e] = p;
@@ -28,7 +37,7 @@ export function parse(path: string): Route {
   if (a === "admin") return { s: "admin" };
   if (a === "install") return { s: "install" };
   if (a === "conflicts") return { s: "conflicts" };
-  if (a === "join") return b ? { s: "join", code: decodeURIComponent(b) } : { s: "join" };
+  if (a === "join") return b ? { s: "join", code: safeDecode(b) } : { s: "join" };
   if (a === "g" && b) {
     if (!c) return { s: "group", gid: b };
     if (c === "add" && !d) return { s: "group", gid: b, sheet: { k: "add" } };

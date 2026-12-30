@@ -61,6 +61,9 @@ export async function enqueue(tx: Awaited<ReturnType<typeof rw>>, op: Op) {
 
 let chain: Promise<unknown> = Promise.resolve();
 
+/** Resolves once every change made so far is in IndexedDB (and its outbox entry queued). */
+export const settled = () => chain.then(() => undefined);
+
 export function commit(change: Change, op: Op | null, opts: { me?: boolean } = {}) {
   apply(change);
   if (memoryOnly.on) return chain;

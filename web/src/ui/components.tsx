@@ -180,7 +180,8 @@ export function Status() {
   let dot = "●";
   if (c) [cls, text] = ["bad", `${c} conflict${c > 1 ? "s" : ""}`];
   else if (s === "signed-out") [cls, text, dot] = ["bad", "signed out", "○"];
-  else if (s === "offline") [cls, text, dot] = ["off", n ? `offline · ${n} waiting` : "offline", "○"];
+  // Short: it shares the top bar with the title and two buttons on a 320 px phone. The label says it in full.
+  else if (s === "offline") [cls, text, dot] = ["off", n ? `offline · ${n}` : "offline", "○"];
   else if (n) [cls, text] = ["busy", `${n} waiting`];
   else if (s === "syncing") [cls, text] = ["busy", "syncing"];
   else if (s === "error") [cls, text] = ["bad", "retrying"];
@@ -189,6 +190,7 @@ export function Status() {
       type="button"
       class={`status ${cls}`}
       aria-live="polite"
+      aria-label={s === "offline" && n && !c ? `offline, ${n} change${n > 1 ? "s" : ""} waiting to sync` : undefined}
       onClick={() => (c ? navigate("/conflicts") : s === "signed-out" ? navigate("/login") : navigate("/me"))}
     >
       <span class="dot" aria-hidden="true">

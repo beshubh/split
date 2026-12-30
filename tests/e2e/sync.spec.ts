@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import type { Activity, SyncResponse } from "../../shared/api";
 import { addExpense, apiFrom, btn, inviteCode, join, newGroup, signIn, waitIdle } from "./helpers";
 
@@ -72,7 +72,8 @@ test("offline: add 3, edit one, kill the app, reconnect: each syncs exactly once
   await page.locator(".entry", { hasText: "oops" }).click();
   await btn(page, "delete").click();
   await btn(page, "really delete?").click();
-  await expect(page.locator(".status")).toHaveText(/offline · 3 waiting/);
+  await expect(page.locator(".status")).toHaveText(/offline · 3$/);
+  await expect(page.locator(".status")).toHaveAttribute("aria-label", "offline, 3 changes waiting to sync");
   await expect(page.locator(".entry.pending")).toHaveCount(3);
 
   // Kill the app: close the page, then reconnect and open it again.

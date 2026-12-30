@@ -2,8 +2,10 @@
 export const INVITE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 export const INVITE_LENGTH = 10;
 
+/** Accepts the code in any case, with or without the dash, or a pasted invite link (…/join/CODE). */
 export function normalizeInvite(input: string): string | null {
-  const s = input
+  const fromLink = /\/join\/([^/?#\s]+)/i.exec(input)?.[1];
+  const s = (fromLink ?? input)
     .toUpperCase()
     .replace(/[^0-9A-Z]/g, "")
     .replace(/O/g, "0")

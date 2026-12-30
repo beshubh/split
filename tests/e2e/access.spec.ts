@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "./fixtures";
 import { btn, signIn } from "./helpers";
 
 /** An admin from ADMIN_EMAILS in wrangler.jsonc, signed in through the localhost dev login. */

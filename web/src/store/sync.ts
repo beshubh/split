@@ -9,6 +9,7 @@ import { getMeta, rw, wipe } from "./idb";
 import { apply, type Change } from "./local";
 import { kick, onDrained, settleConflict } from "./outbox";
 import { persist } from "./persist";
+import { resetDevice, sessionReady } from "./session";
 import { isPending } from "./pending";
 import { conflicts, everSynced, me, net, outboxCount } from "./state";
 
@@ -35,6 +36,8 @@ export function syncNow(): Promise<void> {
 }
 
 async function pullAll() {
+  // Never pull before the account on this device is confirmed (see session.ts).
+  await sessionReady;
   if (!navigator.onLine) {
     net.value = "offline";
     return;
@@ -47,20 +50,22 @@ async function pullAll() {
       net.value = r.status === 0 ? "offline" : r.status === 401 ? "signed-out" : "error";
       return;
     }
-    await absorb(r.data);
+    if (!(await absorb(r.data))) continue;
     if (!r.data.more) break;
   }
   everSynced.value = true;
   net.value = "idle";
 }
 
-/** Folds one sync response into local state. Local edits that haven't reached the server win for now. */
-async function absorb(res: SyncResponse) {
+/**
+ * Folds one sync page into local state; local edits that haven't reached the server win for now.
+ * Returns false if the device was reset (another account) and the pull must start over.
+ */
+async function absorb(res: SyncResponse): Promise<boolean> {
   if (me.value && res.me.id !== me.value.id) {
-    // A different account signed in on this device: start clean.
-    await wipe();
-    location.reload();
-    return;
+    // A different account signed in on this device: start clean, in place.
+    await resetDevice(res.me);
+    return false;
   }
   const change: Change = { groups: [], members: {}, expenses: [], dropGroups: res.gone, fromServer: true };
   for (const d of res.groups) {
@@ -81,6 +86,7 @@ async function absorb(res: SyncResponse) {
   await tx.done;
   if (!keepMe) me.value = res.me;
   apply(change);
+  return true;
 }
 
 // ---------- triggers ----------
@@ -130,9 +136,10 @@ export function resolveConflict(id: string, pick: "mine" | "theirs") {
 }
 
 /** Ends the session and deletes everything on this device. The UI warns first if the outbox isn't empty. */
-export async function signOut() {
+/** `next`: where to go after signing in again (e.g. back to an invite, as another account). */
+export async function signOut(next?: string) {
   await api("POST", "/auth/logout");
   await wipe();
   conflicts.value = [];
-  location.replace("/login");
+  location.replace(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
 }

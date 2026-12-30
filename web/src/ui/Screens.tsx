@@ -6,11 +6,13 @@ import { formatMoney } from "../../../shared/money";
 import * as rules from "../../../shared/rules";
 import { addMember, joinInvite, previewInvite, removeMember, rotateInvite, updateGroup, updateMe } from "../store/actions";
 import { api } from "../store/api";
+import { sessionReady } from "../store/session";
 import { cachedActivity, resolveConflict, signOut, syncNow } from "../store/sync";
-import { conflicts, groupView, me, memberName, outboxCount, say } from "../store/state";
+import { conflicts, groups, groupView, me, memberName, outboxCount, say } from "../store/state";
 import { Btn, Empty, Field, Logo, Money, Rule, Status, Top } from "./components";
 import { dayLabel } from "./format";
 import { canPrompt, installHint, isIos, promptInstall, standalone } from "./install";
+import { GroupPending, useGroup } from "./loading";
 import { navigate, scrollRef } from "./router";
 
 async function copy(text: string, what: string) {
@@ -25,11 +27,11 @@ async function copy(text: string, what: string) {
 // ---------- group info: invite, people, settings ----------
 
 export function InfoScreen({ gid }: { gid: string }) {
-  const v = groupView(gid).value;
+  const { v, state } = useGroup(gid);
   const [newName, setNewName] = useState("");
   const [rename, setRename] = useState<string | null>(null);
   const [err, setErr] = useState("");
-  if (!v) return null;
+  if (!v) return <GroupPending state={state} />;
   const g = v.group;
   const cur = g.currency;
   const link = g.invite_code ? `${location.origin}/join/${g.invite_code}` : "";
@@ -68,7 +70,7 @@ export function InfoScreen({ gid }: { gid: string }) {
             </div>
           </>
         ) : (
-          <p class="dim">the invite code appears once this group reaches the server.</p>
+          <p class="dim">{g.version > 0 ? "making a new code…" : "the invite code appears once this group reaches the server."}</p>
         )}
         <Rule label={`people (${v.active.length})`} />
         {v.active.map((m) => {
@@ -196,7 +198,7 @@ function describe(a: Activity, name: (id: string) => string, cur: string): strin
 }
 
 export function ActivityScreen({ gid }: { gid: string }) {
-  const v = groupView(gid).value;
+  const { v, state: gs } = useGroup(gid);
   const [items, setItems] = useState<Activity[] | null>(null);
   const [next, setNext] = useState<number | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "offline">("idle");
@@ -209,7 +211,7 @@ export function ActivityScreen({ gid }: { gid: string }) {
     setState("idle");
   };
   useEffect(() => void load(null), [gid]);
-  if (!v) return null;
+  if (!v) return <GroupPending state={gs} />;
   const name = (id: string) => memberName(v, id);
   let day = "";
   return (
@@ -263,37 +265,98 @@ export function IosCode({ code }: { code: string | null }) {
   );
 }
 
+/** "signed in as …" and a way to switch, coming back to the same invite. */
+function SignedInAs({ back }: { back: string }) {
+  const [warn, setWarn] = useState(false);
+  const user = me.value;
+  if (!user) return null;
+  const pending = outboxCount.value;
+  return (
+    <>
+      <p class="dim signed-in">
+        signed in as <span class="b">{user.email}</span>
+      </p>
+      {warn && (
+        <p class="neg">
+          {pending} change{pending > 1 ? "s haven't" : " hasn't"} synced. switching accounts deletes {pending > 1 ? "them" : "it"} from this device.
+        </p>
+      )}
+      <div style={{ margin: "0 -8px" }}>
+        <Btn
+          onClick={() => {
+            if (pending > 0 && !warn) return setWarn(true);
+            void signOut(back);
+          }}
+        >
+          {warn ? "switch anyway" : "use another account"}
+        </Btn>
+      </div>
+    </>
+  );
+}
+
 export function JoinScreen({ code }: { code?: string }) {
   const [typed, setTyped] = useState("");
   const [err, setErr] = useState("");
   const [preview, setPreview] = useState<InvitePreview | null>(null);
-  const [state, setState] = useState<"idle" | "loading" | "joining">("idle");
-  const [claim, setClaim] = useState<string | null>(null);
   const normalized = code ? normalizeInvite(code) : null;
+  const [state, setState] = useState<"idle" | "loading" | "joining" | "opening">(normalized ? "loading" : "idle");
+  const [claim, setClaim] = useState<string | null>(null);
 
   useEffect(() => {
-    setPreview(null);
-    setErr("");
     if (!code) return;
     if (!normalized) return setErr("that code doesn't look right: it's 10 letters and numbers.");
-    setState("loading");
-    previewInvite(normalized).then((r) => {
+    let live = true;
+    void (async () => {
+      // The preview is for the account the server sees: make sure this device agrees first.
+      await sessionReady;
+      const r = await previewInvite(normalized);
+      if (!live) return;
       setState("idle");
       if (r.ok) setPreview(r.data);
       else setErr(r.status === 0 ? "joining needs a connection. try again when you're online." : r.status === 404 ? "no group has that code. it may have been replaced." : r.message);
-    });
+    })();
+    return () => {
+      live = false;
+    };
   }, [code]);
+
+  /** Opens the group once it's on this device: a fresh join or device may not have synced it yet. */
+  const open = async (gid: string) => {
+    setState("opening");
+    setErr("");
+    for (let i = 0; i < 3 && !groups.value[gid]; i++) await syncNow();
+    if (groups.value[gid]) return navigate(`/g/${gid}`, { replace: true });
+    setState("idle");
+    setErr(navigator.onLine ? "you're in, but the group hasn't loaded yet. try again in a moment." : "you're in. the group will load when you're back online.");
+  };
 
   const join = async () => {
     if (!normalized || !preview) return;
     setState("joining");
+    setErr("");
     const r = await joinInvite(normalized, claim);
-    setState("idle");
-    if (r.ok) {
-      await syncNow();
-      navigate(`/g/${r.data.group_id}`, { replace: true });
-    } else setErr(r.message);
+    if (!r.ok) {
+      setState("idle");
+      return setErr(r.status === 0 ? "joining needs a connection. try again when you're online." : r.message);
+    }
+    // Joined on the server. From here on this screen is "you're in": a retry only opens it.
+    setPreview({ ...preview, already_member: true });
+    await open(r.data.group_id);
   };
+
+  const back = code ? `/join/${normalized ?? code}` : "/join";
+
+  if (code && state === "loading") {
+    return (
+      <div class="screen">
+        <Top title="join" backTo="/" />
+        <main class="scroll">
+          <p class="dim">looking up the invite…</p>
+        </main>
+      </div>
+    );
+  }
 
   if (code && preview) {
     if (preview.already_member) {
@@ -301,9 +364,15 @@ export function JoinScreen({ code }: { code?: string }) {
         <div class="screen">
           <Top title="join" backTo="/" />
           <main class="scroll">
-            <p>you're already in {preview.group.name}.</p>
-            <Btn primary onClick={() => navigate(`/g/${preview.group.id}`, { replace: true })}>
-              open it
+            <p>
+              you're already in <span class="b">{preview.group.name}</span>.
+            </p>
+            <SignedInAs back={back} />
+            <div class="err" role="alert">
+              {err}
+            </div>
+            <Btn primary onClick={() => void open(preview.group.id)} disabled={state === "opening"}>
+              {state === "opening" ? "opening…" : "open it"}
             </Btn>
           </main>
         </div>
@@ -316,6 +385,7 @@ export function JoinScreen({ code }: { code?: string }) {
           <p>
             join <span class="b">{preview.group.name}</span> <span class="dim">· {preview.group.member_count} people</span>
           </p>
+          <SignedInAs back={back} />
           <IosCode code={normalized} />
           {preview.unclaimed.length > 0 && (
             <>
@@ -336,8 +406,8 @@ export function JoinScreen({ code }: { code?: string }) {
           <div class="err" role="alert">
             {err}
           </div>
-          <Btn primary onClick={join} disabled={state === "joining"}>
-            {state === "joining" ? "joining…" : "join group"}
+          <Btn primary onClick={join} disabled={state === "joining" || state === "opening"}>
+            {state === "joining" ? "joining…" : state === "opening" ? "opening…" : "join group"}
           </Btn>
         </main>
       </div>
@@ -348,7 +418,7 @@ export function JoinScreen({ code }: { code?: string }) {
     <div class="screen">
       <Top title="join a group" backTo="/" />
       <main class="scroll">
-        <p class="dim">type the code from the invite. on iPhone the link may open in safari: the code works here.</p>
+        <p class="dim">type the code from the invite, or paste the link. on iPhone the link may open in safari: the code works here.</p>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -358,11 +428,26 @@ export function JoinScreen({ code }: { code?: string }) {
           }}
         >
           <label class="f" for="code">
-            invite code <span class="dim">(XXXXX-XXXXX)</span>
+            invite code or link <span class="dim">(XXXXX-XXXXX)</span>
           </label>
-          <Field id="code" big value={typed} placeholder="XXXXX-XXXXX" autoCapitalize="characters" autoFocus enterKeyHint="go" maxLength={14} onInput={(e) => setTyped((e.target as HTMLInputElement).value.toUpperCase())} />
+          <Field
+            id="code"
+            big
+            value={typed}
+            placeholder="XXXXX-XXXXX"
+            autoCapitalize="characters"
+            autocomplete="off"
+            spellcheck={false}
+            autoFocus
+            enterKeyHint="go"
+            onInput={(e) => {
+              const v = (e.target as HTMLInputElement).value;
+              // A pasted link stays as typed; a code reads better in capitals.
+              setTyped(v.includes("/") ? v : v.toUpperCase());
+            }}
+          />
           <div class="err" role="alert">
-            {state === "loading" ? <span class="dim">looking it up…</span> : err}
+            {err}
           </div>
           <Btn primary type="submit">
             look up

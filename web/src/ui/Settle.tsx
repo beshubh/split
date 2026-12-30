@@ -4,6 +4,7 @@ import { currencyInfo, minorToDecimal, moneyToInput, parseMoney } from "../../..
 import { settle } from "../store/actions";
 import { groupView, memberName, say } from "../store/state";
 import { Btn, Empty, Field, Meter, Money, Rule, Sheet, Top } from "./components";
+import { GroupPending, useGroup } from "./loading";
 import { link, navigate, scrollRef } from "./router";
 
 /** upi://pay link. Every value is percent-encoded; the amount uses a dot and two decimals. */
@@ -19,8 +20,8 @@ export function upiLink(p: { pa: string; pn: string; amount: number; note: strin
 }
 
 export function SettleScreen({ gid }: { gid: string }) {
-  const v = groupView(gid).value;
-  if (!v) return null;
+  const { v, state } = useGroup(gid);
+  if (!v) return <GroupPending state={state} />;
   const cur = v.group.currency;
   const me = v.group.my_member_id;
   const max = Math.max(1, ...Object.values(v.bal).map(Math.abs));

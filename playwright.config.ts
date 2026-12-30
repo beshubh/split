@@ -11,7 +11,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: [["list"]],
-  use: { ...devices["Pixel 7"], browserName: "chromium", trace: "retain-on-failure" },
+  use: { ...devices["Pixel 7"], browserName: "chromium", trace: "retain-on-failure", actionTimeout: 15_000 },
   projects: [
     { name: "dev", testIgnore: /\.prod\.spec\.ts$/, use: { baseURL: `http://localhost:${DEV}` } },
     { name: "prod", testMatch: /\.prod\.spec\.ts$/, use: { baseURL: `http://localhost:${PROD}`, serviceWorkers: "allow" } },
