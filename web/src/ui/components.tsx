@@ -256,7 +256,9 @@ export function Status() {
  */
 export function Sheet(p: {
   title: string;
-  parent: string;
+  parent?: string;
+  onDismiss?: () => void;
+  class?: string;
   children: ComponentChildren;
   foot?: ComponentChildren;
   onClose?: () => void;
@@ -272,7 +274,7 @@ export function Sheet(p: {
     if (closing) return;
     setClosing(true);
     p.onClose?.();
-    setTimeout(() => back(p.parent), 130);
+    setTimeout(() => (p.onDismiss ? p.onDismiss() : back(p.parent ?? "/")), 130);
   };
   const ref = useRef<HTMLElement>(null);
   // One listener for the sheet's life; it reads the latest close() and closing through refs.
@@ -299,7 +301,7 @@ export function Sheet(p: {
   return (
     <>
       <div class={`scrim${closing ? " closing" : ""}`} onClick={close} aria-hidden="true" />
-      <section ref={ref} class={`sheet${closing ? " closing" : ""}`} role="dialog" aria-modal="true" aria-label={p.title}>
+      <section ref={ref} class={`sheet${p.class ? ` ${p.class}` : ""}${closing ? " closing" : ""}`} role="dialog" aria-modal="true" aria-label={p.title}>
         <div class="sheet-head">
           <Rule label={p.title} />
           {p.group && (

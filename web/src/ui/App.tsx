@@ -2,6 +2,8 @@ import { loaded, me, toast } from "../store/state";
 import { ExpenseSheet } from "./ExpenseSheet";
 import { GroupScreen, Missing } from "./Group";
 import { Home, NewGroupSheet } from "./Home";
+import { installOpen } from "./install";
+import { InstallSheet } from "./InstallSheet";
 import { desk, wide } from "./layout";
 import { anim, path, route, type Route, screenKey, stack } from "./router";
 import { ActivityScreen, AdminScreen, ConflictsScreen, InfoScreen, InstallScreen, JoinScreen, LoginScreen, MeScreen } from "./Screens";
@@ -92,6 +94,7 @@ export function App() {
         </div>
       </div>
       {renderSheet(r)}
+      {installOpen.value && <InstallSheet />}
       {toast.value && (
         <div class="toast" role="status">
           {toast.value}

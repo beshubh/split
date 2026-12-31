@@ -9,7 +9,7 @@ import { everSynced, expenses, groups, groupView, me, totals } from "../store/st
 import { Btn, Empty, Field, Money, Pane, Rule, Sheet, Status, Top } from "./components";
 import { dayLabel } from "./format";
 import { groupHue, monogram, names } from "./look";
-import { canPrompt, installHint, promptInstall } from "./install";
+import { canPrompt, installHint, openInstall, promptInstall } from "./install";
 import { holdKeyboard } from "./keyboard";
 import { wide } from "./layout";
 import { link, linkInstant, navigate, scrollRef } from "./router";
@@ -172,7 +172,7 @@ export function Home() {
                 install app
               </Btn>
             ) : (
-              <Btn href="/install">install app</Btn>
+              <Btn onClick={openInstall}>install app</Btn>
             )}{" "}
             {hint === "ios" ? `add ${APP_NAME} to your home screen` : "for offline use"}
           </p>

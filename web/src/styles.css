@@ -2335,27 +2335,6 @@ p {
   .aside .kv {
     min-height: 36px;
   }
-  .aside .ppl {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin: 4px 0 14px;
-  }
-  .aside .ppl > span {
-    padding: 0 6px;
-    border: 1px solid var(--key);
-    font-size: 13px;
-    line-height: 22px;
-  }
-  .aside .ppl > .me {
-    background: var(--fg);
-    border-color: var(--fg);
-    color: var(--bg);
-    font-weight: 700;
-  }
-  .aside .ppl > .out {
-    border-style: dashed;
-  }
 
   /* the ledger, one line per entry */
   /* 47ch of fixed tracks and 60 px of gaps: at 1200 px that leaves the description ~133 px. */
@@ -2516,4 +2495,90 @@ p {
   .aside .pane {
     padding-inline: 10px;
   }
+}
+
+/* ---------- iOS install sheet ---------- */
+
+.sheet.install-sheet {
+  top: auto;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  width: auto;
+  max-width: 440px;
+  max-height: calc(var(--vvh, 100dvh) - var(--safe-top) - 24px);
+  margin: 0 auto;
+  border-top: 1px solid var(--key);
+  border-left: 0;
+  border-radius: 4px 4px 0 0;
+  box-shadow: 0 -16px 36px rgb(0 0 0 / 0.35);
+  animation: rise var(--t) cubic-bezier(0.2, 0.8, 0.2, 1);
+  --pad: 16px;
+}
+.sheet.install-sheet.closing {
+  animation: sink 140ms ease-in forwards;
+}
+.sheet.install-sheet .sheet-body {
+  padding-bottom: calc(12px + var(--safe-bottom));
+}
+.install-steps {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  line-height: 28px;
+}
+.install-steps li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.install-steps .step-n {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--key);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+.ios-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--key);
+  border-radius: 3px;
+  color: var(--fg);
+  font-weight: 700;
+  line-height: 22px;
+  vertical-align: baseline;
+}
+.ios-ico {
+  flex: none;
+  color: var(--accent);
+}
+.install-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+.install-ptr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 16px;
+}
+.install-ptr .ptr-arrow {
+  font-size: 14px;
+  line-height: 1;
 }

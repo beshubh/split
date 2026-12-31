@@ -14,7 +14,8 @@ import { cachedActivity, signOut, syncNow } from "../store/sync";
 import { appUsers, conflicts, groups, groupView, me, memberName, members, outboxCount, say } from "../store/state";
 import { Band, Btn, Empty, Field, Logo, Money, Pane, Rule, Status, Top } from "./components";
 import { dayLabel } from "./format";
-import { canPrompt, installHint, isIos, promptInstall, standalone } from "./install";
+import { canPrompt, installHint, iosBrowser, isIos, openInstall, promptInstall, standalone } from "./install";
+import { IosInstallSteps } from "./InstallSheet";
 import { GroupPending, useGroup } from "./loading";
 import { groupHue, monogram } from "./look";
 import { navigate, scrollRef } from "./router";
@@ -654,7 +655,7 @@ export function MeScreen() {
                 install split
               </Btn>
             ) : (
-              <Btn class="wide" href="/install">
+              <Btn class="wide" onClick={openInstall}>
                 install split
               </Btn>
             )}
@@ -921,16 +922,7 @@ export function InstallScreen() {
         {standalone ? (
           <p>already installed. you're using the app.</p>
         ) : isIos ? (
-          <>
-            <p>add {APP_NAME} to your home screen:</p>
-            <pre class="ascii" aria-hidden="true">{`  ┌───┐\n  │ ↑ │  1. tap share\n  └───┘\n  [ + ]  2. add to home screen\n\n  [ s ]  3. open ${APP_NAME} from there`}</pre>
-            <ol class="sr">
-              <li>tap the share button in safari</li>
-              <li>choose add to home screen</li>
-              <li>open {APP_NAME} from your home screen</li>
-            </ol>
-            <p class="dim">use safari: other iPhone browsers can't install apps. you'll sign in once more inside the app.</p>
-          </>
+          <IosInstallSteps browser={iosBrowser ?? "safari"} />
         ) : canPrompt() ? (
           <Btn primary onClick={() => promptInstall()}>
             install app
