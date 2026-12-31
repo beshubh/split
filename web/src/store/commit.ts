@@ -2,7 +2,7 @@
  * The single path for local writes: update signals now (the UI responds at once),
  * then write the change and its outbox entry in one IndexedDB transaction.
  */
-import { rw } from "./idb";
+import { rw, type RW } from "./idb";
 import { apply, type Change } from "./local";
 import type { Op, OutboxEntry } from "./ops";
 import { kick } from "./outbox";
@@ -35,7 +35,7 @@ function merge(prev: OutboxEntry, next: Op): OutboxEntry | "drop" | null {
   return null;
 }
 
-async function enqueue(tx: Awaited<ReturnType<typeof rw>>, op: Op) {
+async function enqueue(tx: RW, op: Op) {
   const box = tx.objectStore("outbox");
   const eid = eidOf(op);
   if (eid) {

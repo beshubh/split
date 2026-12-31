@@ -70,7 +70,7 @@ export function apply(change: Change) {
       for (const id of c.dropGroups ?? []) delete m[id];
       if (c.dropMembers?.length) {
         const drop = new Set(c.dropMembers);
-        for (const gid of Object.keys(m)) if (m[gid]!.some((x) => drop.has(x.id))) m[gid] = m[gid]!.filter((x) => !drop.has(x.id));
+        for (const [gid, list] of Object.entries(m)) if (list.some((x) => drop.has(x.id))) m[gid] = list.filter((x) => !drop.has(x.id));
       }
       members.value = m;
     }

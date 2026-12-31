@@ -5,7 +5,7 @@ export type ApiResult<T> =
   | { ok: false; status: number; code: string; message: string; body: ApiErrorBody | null };
 
 /** fetch for our API. Never throws: offline comes back as status 0. */
-export async function api<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<ApiResult<T>> {
+export async function api<T>(method: string, path: string, body?: unknown): Promise<ApiResult<T>> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
@@ -13,7 +13,6 @@ export async function api<T>(method: string, path: string, body?: unknown, signa
       headers: body === undefined ? {} : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: "same-origin",
-      signal,
     });
   } catch {
     return { ok: false, status: 0, code: "offline", message: "you're offline", body: null };

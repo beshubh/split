@@ -9,7 +9,7 @@ import { api, type ApiResult } from "./api";
 import { rw } from "./idb";
 import type { Op, OutboxEntry } from "./ops";
 import { clearPending, rebuildPending } from "./pending";
-import { addExpense } from "./actions";
+import { addExpense, findExpense } from "./actions";
 import { commit } from "./commit";
 import { persist } from "./persist";
 import { apply, type Change } from "./local";
@@ -60,10 +60,6 @@ async function first(): Promise<OutboxEntry | undefined> {
   return c?.value;
 }
 
-function findLocal(gid: string, eid: string): LocalExpense | undefined {
-  return (expenses.value[gid] ?? []).find((e) => e.id === eid);
-}
-
 type Sent =
   | { k: "ok"; data: unknown }
   | { k: "retry" }
@@ -84,7 +80,7 @@ function classify(r: ApiResult<unknown>): Sent {
 /** The base version for an edit queued before its create was confirmed: the version the server gave the create. */
 function fillBase(op: Op & { t: "expense.update" | "expense.delete" }): number | null {
   if (op.body.base_version > 0) return op.body.base_version;
-  const v = findLocal(op.gid, op.eid)?.version ?? 0;
+  const v = findExpense(op.gid, op.eid)?.version ?? 0;
   return v > 0 ? v : null;
 }
 
@@ -130,7 +126,7 @@ async function acked(entry: OutboxEntry, data: unknown) {
   const seq = entry.seq!;
   if (op.t === "expense.create" || op.t === "expense.update" || op.t === "expense.delete") {
     const server = data as Expense;
-    const local = findLocal(op.gid, op.eid);
+    const local = findExpense(op.gid, op.eid);
     // Newer local edits still waiting keep their content; they only learn the new version.
     const next: LocalExpense = (await stillQueued(op.eid, seq)) && local ? { ...local, version: server.version } : server;
     const tx = await rw();
@@ -182,14 +178,15 @@ async function park(entry: OutboxEntry, current: Expense | null, message: string
   const op = entry.op as Op & { t: "expense.create" | "expense.update" | "expense.delete" };
   const mine = op.t === "expense.delete" ? null : op.body;
   const conflict = { id: op.eid, group_id: op.gid, mine, theirs: current, message, at: Date.now() };
-  const local = findLocal(op.gid, op.eid);
+  const local = findExpense(op.gid, op.eid);
+  const parked = local && { ...local, conflict: true, pending: false };
   const tx = await rw();
   await tx.objectStore("conflicts").put(conflict);
-  if (local) await persist(tx, { expenses: [{ ...local, conflict: true, pending: false }] });
+  if (parked) await persist(tx, { expenses: [parked] });
   await tx.objectStore("outbox").delete(entry.seq!);
   await tx.done;
   conflicts.value = [...conflicts.value.filter((c) => c.id !== conflict.id), conflict];
-  if (local) apply({ expenses: [{ ...local, conflict: true, pending: false }] });
+  if (parked) apply({ expenses: [parked] });
 }
 
 /** A group-level op the server refused. Say so, and resync that group from scratch to undo it locally. */
@@ -265,7 +262,7 @@ async function run() {
 export async function settleConflict(id: string, pick: "mine" | "theirs") {
   const c = conflicts.value.find((x) => x.id === id);
   if (!c) return;
-  const local = findLocal(c.group_id, c.id);
+  const local = findExpense(c.group_id, c.id);
   const theirsLive = c.theirs && c.theirs.deleted_at === null ? c.theirs : null;
   const tx = await rw();
   await tx.objectStore("conflicts").delete(id);
@@ -292,9 +289,7 @@ export async function settleConflict(id: string, pick: "mine" | "theirs") {
   } else {
     // Theirs is gone (deleted, or never existed): bring mine back as a new expense.
     if (local) await commit({ expenses: [{ ...local, deleted_at: Date.now(), conflict: false, pending: false }] }, null);
-    const g = groups.value[c.group_id];
-    if (!g) return;
-    addExpense(c.group_id, draft);
+    if (groups.value[c.group_id]) addExpense(c.group_id, draft);
   }
 }
 
