@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { Share } from "../../../shared/api";
 import { CATEGORIES, type SplitMode } from "../../../shared/constants";
 import { convertMinor, crossRate, impliedRate, rateText } from "../../../shared/fx";
 import { currencyInfo, formatMoney, moneyToInput, parseMoney } from "../../../shared/money";
@@ -38,53 +37,53 @@ const DUMMY = { mutation_id: "00000000-0000-7000-8000-000000000000", id: "000000
 
 function initialState(v: GroupView, eid: string | null) {
   const me = v.group.my_member_id;
-  const active = v.active.map((m) => m.id);
-  const e = eid ? findExpense(v.group.id, eid) : undefined;
-  const base = {
-    amount: "",
-    desc: "",
-    category: null as string | null,
-    payer: me,
-    mode: "equal" as SplitMode,
-    included: new Set(active),
-    typed: {} as Record<string, string>,
-    date: today(),
-    kind: "expense" as "expense" | "settlement",
-    to: "",
-    ecur: v.group.currency,
-    rate: null as number | null,
-    over: null as Override,
-    /** "currency|date" whose rate is already settled, so opening an expense doesn't refetch it. */
-    fxKey: "",
-  };
-  if (!e) return { ...base, version: 0, exists: false };
   const cur = v.group.currency;
+  const e = eid ? findExpense(v.group.id, eid) : undefined;
+  if (!e) {
+    return {
+      amount: "",
+      desc: "",
+      category: null as string | null,
+      payer: me,
+      mode: "equal" as SplitMode,
+      included: new Set(v.active.map((m) => m.id)),
+      typed: {} as Record<string, string>,
+      date: today(),
+      kind: "expense" as "expense" | "settlement",
+      to: "",
+      ecur: cur,
+      rate: null as number | null,
+      over: null as Override,
+      /** "currency|date" whose rate is already settled, so opening an expense doesn't refetch it. */
+      fxKey: "",
+      version: 0,
+      exists: false,
+    };
+  }
+  const { orig_amount: origAmount, fx_rate: fxRate } = e;
   const ecur = e.orig_currency ?? cur;
-  const foreign = e.orig_currency !== null && e.orig_amount !== null && e.fx_rate !== null;
+  const foreign = e.orig_currency !== null && origAmount !== null && fxRate !== null;
   // A stored rate that doesn't reproduce the stored total exactly came from a typed-in total.
   const over: Override =
-    foreign && convertMinor(e.orig_amount!, ecur, cur, e.fx_rate!) !== e.amount ? { kind: "total", text: moneyToInput(e.amount, cur) } : null;
-  const payer = e.shares.find((s) => s.paid > 0)?.member_id ?? me;
+    foreign && convertMinor(origAmount, ecur, cur, fxRate) !== e.amount ? { kind: "total", text: moneyToInput(e.amount, cur) } : null;
   let parsed: Partial<SplitInputV1> = {};
   try {
     parsed = JSON.parse(e.split_input) as Partial<SplitInputV1>;
   } catch {
     // Older or foreign input: fall back to the shares.
   }
-  const owedBy = e.shares.filter((s) => s.owed > 0).map((s) => s.member_id);
   return {
-    ...base,
-    amount: foreign ? moneyToInput(e.orig_amount!, ecur) : moneyToInput(e.amount, cur),
+    amount: foreign ? moneyToInput(origAmount, ecur) : moneyToInput(e.amount, cur),
     desc: e.description,
     category: e.category,
-    payer: parsed.payer ?? payer,
+    payer: parsed.payer ?? e.shares.find((s) => s.paid > 0)?.member_id ?? me,
     mode: parsed.mode ?? e.split_mode,
-    included: new Set(parsed.included ?? owedBy),
+    included: new Set(parsed.included ?? e.shares.filter((s) => s.owed > 0).map((s) => s.member_id)),
     typed:
       parsed.typed ??
       (e.split_mode === "exact" && !foreign ? Object.fromEntries(e.shares.filter((s) => s.owed > 0).map((s) => [s.member_id, moneyToInput(s.owed, cur)])) : {}),
     ecur,
-    rate: foreign ? e.fx_rate : null,
+    rate: foreign ? fxRate : null,
     over,
     fxKey: foreign ? `${ecur}|${e.spent_on}` : "",
     date: e.spent_on,
@@ -104,7 +103,7 @@ export function ExpenseSheet({ gid, eid }: { gid: string; eid: string | null }) 
 /** A tappable word in the form's sentence; it opens its part of the form below. */
 type Part = "payer" | "split" | "date" | "cur" | "fx";
 
-function Tok(p: { part: Part; open: string | null; setOpen: (v: Part | null) => void; children: preact.ComponentChildren }) {
+function Tok(p: { part: Part; open: Part | null; setOpen: (v: Part | null) => void; children: preact.ComponentChildren }) {
   const on = p.open === p.part;
   return (
     <button type="button" class={`tok${on ? " on" : ""}`} data-part={p.part} aria-expanded={on} onClick={() => p.setOpen(on ? null : p.part)}>
@@ -186,8 +185,7 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
   // Build the draft and its first problem, if any.
   // What was paid, in its own currency; and in the group's, which is what balances count.
   const origMinor = parseMoney(amount, foreign ? ecur : cur);
-  const typedRate = over?.kind === "rate" ? parseRate(over.text) : null;
-  const rate = over?.kind === "rate" ? typedRate : autoRate;
+  const rate = over?.kind === "rate" ? parseRate(over.text) : autoRate;
   const groupMinor = !origMinor
     ? null
     : !foreign
@@ -198,21 +196,18 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
           ? convertMinor(origMinor, ecur, cur, rate)
           : null;
   const displayRate = foreign ? (origMinor && groupMinor && over?.kind === "total" ? impliedRate(origMinor, ecur, groupMinor, cur) : rate) : null;
-  const usedRate = foreign && origMinor && groupMinor ? displayRate : null;
-  const fxFields = foreign && origMinor && usedRate ? { orig_currency: ecur, orig_amount: origMinor, fx_rate: usedRate } : { orig_currency: null, orig_amount: null, fx_rate: null };
 
   const built = (() => {
-    if (origMinor === null || origMinor === 0) return { err: "enter an amount" } as const;
-    if (foreign && !groupMinor) return { err: over ? `can't read that ${over.kind}` : `no exchange rate for ${ecur} yet: tap edit to enter one` } as const;
-    const minor = groupMinor!;
+    if (origMinor === null || origMinor === 0) return { err: "enter an amount" };
+    if (!groupMinor) return { err: over ? `can't read that ${over.kind}` : `no exchange rate for ${ecur} yet: tap edit to enter one` };
     if (settlement) {
-      if (!to || to === payer) return { err: "pick who was paid" } as const;
-      const d: ExpenseDraft = { kind: "settlement", description: desc.trim(), category: "misc", amount: minor, spent_on: date, split_mode: "exact", split_input: "{}", shares: settlementShares(payer, to, minor) };
+      if (!to || to === payer) return { err: "pick who was paid" };
+      const d: ExpenseDraft = { kind: "settlement", description: desc.trim(), category: "misc", amount: groupMinor, spent_on: date, split_mode: "exact", split_input: "{}", shares: settlementShares(payer, to, groupMinor) };
       const r = rules.expenseWrite({ ...d, ...DUMMY }, allowed, { needBase: false });
-      return r.ok ? ({ d } as const) : ({ err: r.error } as const);
+      return r.ok ? { d } : { err: r.error };
     }
     const r = splitOwed({
-      amount: minor,
+      amount: groupMinor,
       origAmount: foreign ? origMinor : null,
       typedCurrency: foreign ? ecur : cur,
       mode,
@@ -221,27 +216,25 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
       allowed,
       name: (id) => memberName(v, id),
     });
-    if (!r.ok) return { err: r.error } as const;
-    const owed = r.owed;
+    if (!r.ok) return { err: r.error };
     const splitInput: SplitInputV1 = { v: 1, payer, mode, typed: mode === "equal" ? {} : typed, included: [...included] };
-    const shares: Share[] = toShares({ [payer]: minor }, owed);
     const d: ExpenseDraft = {
       kind: "expense",
       description: desc.trim() || shownCategory,
       category: shownCategory,
-      amount: minor,
+      amount: groupMinor,
       spent_on: date,
       split_mode: mode,
       split_input: JSON.stringify(splitInput),
-      shares,
-      ...fxFields,
+      shares: toShares({ [payer]: groupMinor }, r.owed),
+      ...(displayRate ? { orig_currency: ecur, orig_amount: origMinor, fx_rate: displayRate } : { orig_currency: null, orig_amount: null, fx_rate: null }),
     };
     const ok = rules.expenseWrite({ ...d, ...DUMMY }, allowed, { needBase: false, currency: cur });
-    return ok.ok ? ({ d } as const) : ({ err: ok.error } as const);
+    return ok.ok ? { d } : { err: ok.error };
   })();
 
-  const save = (ev?: Event) => {
-    ev?.preventDefault();
+  const save = (ev: Event) => {
+    ev.preventDefault();
     setTried(true);
     if (!built.d) return;
     if (eid) editExpense(gid, eid, built.d, init.version || undefined);
@@ -306,13 +299,13 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
             pre={currencyInfo(settlement ? cur : ecur).symbol.trim()}
             onPre={settlement ? undefined : () => setOpen(open === "cur" ? null : "cur")}
             preLabel={`paid in ${ecur}: change currency`}
-          inputMode="decimal"
-          enterKeyHint="next"
-          placeholder="0"
-          value={amount}
-          inputRef={(el) => (amountEl.current = el)}
-          onInput={(ev) => setAmount((ev.target as HTMLInputElement).value)}
-          aria-invalid={tried && origMinor === null}
+            inputMode="decimal"
+            enterKeyHint="next"
+            placeholder="0"
+            value={amount}
+            inputRef={(el) => (amountEl.current = el)}
+            onInput={(ev) => setAmount((ev.target as HTMLInputElement).value)}
+            aria-invalid={tried && origMinor === null}
           />
         </div>
         {open === "cur" && (
@@ -431,6 +424,12 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
               note
             </label>
             <Field id="note" value={desc} maxLength={140} placeholder="optional" onInput={(ev) => setDesc((ev.target as HTMLInputElement).value)} />
+            <label class="f" for="sdate">
+              date
+            </label>
+            <div class="field">
+              <input id="sdate" type="date" value={date} onInput={(ev) => setDate(ev.currentTarget.value || today())} />
+            </div>
           </>
         ) : (
           <>
@@ -458,21 +457,21 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
             </div>
             <p class="sentence">
               <Tok part="payer" open={open} setOpen={setOpen}>
-                  {memberName(v, payer)}
-                </Tok> paid, split{" "}
+                {memberName(v, payer)}
+              </Tok> paid, split{" "}
               <Tok part="split" open={open} setOpen={setOpen}>
-                  {modeLabel}
-                </Tok>{" "}
+                {modeLabel}
+              </Tok>{" "}
               {mode === "equal" ? "with" : "between"}{" "}
               <Tok part="split" open={open} setOpen={setOpen}>
-                  {included.size} {included.size === 1 ? "person" : "people"}
-                </Tok>,{" "}
+                {included.size} {included.size === 1 ? "person" : "people"}
+              </Tok>,{" "}
               <Tok part="date" open={open} setOpen={setOpen}>
-                  {date === today() ? "today" : dayLabel(date)}
-                </Tok>
+                {date === today() ? "today" : dayLabel(date)}
+              </Tok>
               .
             </p>
-            {built.d && amount && (
+            {built.d && (
               <p class="each">
                 {mode === "equal" && included.size > 1 && `${formatMoney(Math.max(...preview.map((x) => x.owed)), cur)} each. `}
                 {(() => {
@@ -557,20 +556,10 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
                   date
                 </label>
                 <div class="field">
-                  <input id="date" type="date" value={date} max="2100-12-31" onInput={(ev) => setDate((ev.target as HTMLInputElement).value || today())} />
+                  <input id="date" type="date" value={date} max="2100-12-31" onInput={(ev) => setDate(ev.currentTarget.value || today())} />
                 </div>
               </Pane>
             )}
-          </>
-        )}
-        {settlement && (
-          <>
-            <label class="f" for="sdate">
-              date
-            </label>
-            <div class="field">
-              <input id="sdate" type="date" value={date} onInput={(ev) => setDate((ev.target as HTMLInputElement).value || today())} />
-            </div>
           </>
         )}
         <div class="err" role="alert">
