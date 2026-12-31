@@ -59,7 +59,6 @@ export function App() {
   }
   const activeKey = screenKey(r);
   const a = anim.value;
-  const sheet = renderSheet(r);
   return (
     <>
       <UpdateBar />
@@ -82,7 +81,7 @@ export function App() {
           );
         })}
       </div>
-      {sheet}
+      {renderSheet(r)}
       {toast.value && (
         <div class="toast" role="status">
           {toast.value}

@@ -25,7 +25,7 @@ export function guessCategory(desc: string): Category | null {
 }
 
 /** Text meter like [####------]. */
-export function meter(value: number, max: number, width = 10): { fill: string; rest: string } {
+export function meter(value: number, max: number, width: number): { fill: string; rest: string } {
   const n = max <= 0 ? 0 : Math.max(value === 0 ? 0 : 1, Math.round((Math.abs(value) / max) * width));
   return { fill: "#".repeat(Math.min(width, n)), rest: "-".repeat(Math.max(0, width - n)) };
 }

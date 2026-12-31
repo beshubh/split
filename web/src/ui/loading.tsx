@@ -8,9 +8,9 @@ import { syncNow } from "../store/sync";
 import { Btn, Empty, Top } from "./components";
 import { Missing } from "./Group";
 
-type GroupState = "ready" | "loading" | "missing" | "offline";
+type PendingState = "loading" | "missing" | "offline";
 
-export function useGroup(gid: string): { v: GroupView | null; state: GroupState } {
+export function useGroup(gid: string): { v: GroupView; state: "ready" } | { v: null; state: PendingState } {
   const v = groupView(gid).value;
   const [checked, setChecked] = useState(false);
   const have = v !== null;
@@ -31,7 +31,7 @@ export function useGroup(gid: string): { v: GroupView | null; state: GroupState 
 }
 
 /** What a group screen shows while it has no group to show. */
-export function GroupPending({ state }: { state: GroupState }) {
+export function GroupPending({ state }: { state: PendingState }) {
   if (state === "missing") return <Missing />;
   return (
     <div class="screen">

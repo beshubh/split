@@ -16,7 +16,6 @@ type BtnProps = {
   armed?: boolean;
   /** No outline: for cancel and other minor actions next to a real button. */
   quiet?: boolean;
-  bare?: boolean;
   class?: string;
   disabled?: boolean;
   type?: "button" | "submit";
@@ -27,7 +26,7 @@ type BtnProps = {
 
 /** A key: outlined, filled when primary or armed, unoutlined when quiet. Pressing inverts it. */
 export function Btn(p: BtnProps) {
-  const cls = ["btn", p.primary && "primary", p.danger && "danger", p.armed && "armed", p.quiet && "quiet", p.bare && "bare", p.class]
+  const cls = ["btn", p.primary && "primary", p.danger && "danger", p.armed && "armed", p.quiet && "quiet", p.class]
     .filter(Boolean)
     .join(" ");
   if (p.href) {
@@ -45,11 +44,11 @@ export function Btn(p: BtnProps) {
 }
 
 /** Money with colour and an explicit sign, so colour is never the only cue. */
-export function Money(p: { v: number; cur: string; sign?: boolean; symbol?: boolean; class?: string }) {
+export function Money(p: { v: number; cur: string; sign?: boolean; class?: string }) {
   const tone = p.sign ? (p.v > 0 ? "pos" : p.v < 0 ? "neg" : "") : "";
   return (
     <span class={["num", tone, p.class].filter(Boolean).join(" ")}>
-      {formatMoney(p.v, p.cur, { sign: p.sign ? "always" : "auto", symbol: p.symbol ?? true })}
+      {formatMoney(p.v, p.cur, { sign: p.sign ? "always" : "auto" })}
     </span>
   );
 }
@@ -66,7 +65,7 @@ export function Rule(p: { label?: string; class?: string }) {
   );
 }
 
-export function Meter(p: { v: number; max: number; width?: number }) {
+export function Meter(p: { v: number; max: number; width: number }) {
   const { fill, rest } = meter(p.v, p.max, p.width);
   return (
     <span class="meter" aria-hidden="true">
@@ -191,7 +190,7 @@ export function Pane(p: { title: string; class?: string; children: ComponentChil
  */
 export function Band(p: { hue?: string; path: string; title: ComponentChildren; backTo: string; right?: ComponentChildren; children?: ComponentChildren }) {
   // No hue: a plain band, for screens that aren't a group (you, admin).
-  const style = p.hue ? ({ "--g": p.hue } as Record<string, string>) : undefined;
+  const style = p.hue ? { "--g": p.hue } : undefined;
   const plain = p.hue ? "" : " plain";
   return (
     <>
@@ -215,10 +214,11 @@ export function Band(p: { hue?: string; path: string; title: ComponentChildren; 
 
 /** Screen header: "< title        [right]". */
 export function Top(p: { title: ComponentChildren; backTo?: string; right?: ComponentChildren; logo?: boolean }) {
+  const { backTo } = p;
   return (
     <header class="top">
-      {p.backTo !== undefined && (
-        <Btn class="glyph" label="back" onClick={() => back(p.backTo!)}>
+      {backTo !== undefined && (
+        <Btn class="glyph" label="back" onClick={() => back(backTo)}>
           {"<"}
         </Btn>
       )}
@@ -295,7 +295,7 @@ export function Sheet(p: {
         <div class="sheet-head">
           <Rule label={p.title} />
           {p.group && (
-            <span class="gtag" style={{ "--g": p.group.hue } as Record<string, string>}>
+            <span class="gtag" style={{ "--g": p.group.hue }}>
               {p.group.name}
             </span>
           )}

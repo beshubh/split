@@ -29,7 +29,6 @@ type NavAnim = {
   toKey: string;
   /** Screens to unmount once the exit slide completes (or immediately if interrupted). */
   dropKeys: string[];
-  seq: number;
 };
 
 /** A malformed escape in a pasted URL (/join/%E0%A4) must not throw. */
@@ -81,7 +80,6 @@ if (!history.state) history.replaceState({ depth }, "");
 export const stack = signal<StackEntry[]>([{ key: screenKey(route.value), route: route.value, depth }]);
 export const anim = signal<NavAnim | null>(null);
 
-let animSeq = 0;
 let animTimer: ReturnType<typeof setTimeout> | null = null;
 
 function finishAnim() {
@@ -111,13 +109,8 @@ addEventListener(
   "touchstart",
   (e) => {
     const x = e.touches[0]?.clientX ?? 999;
-    if (x < 30 || x > innerWidth - 30) {
-      edgeStartX = x;
-      edgeSwiping = false;
-    } else {
-      edgeStartX = null;
-      edgeSwiping = false;
-    }
+    edgeStartX = x < 30 || x > innerWidth - 30 ? x : null;
+    edgeSwiping = false;
   },
   { passive: true },
 );
@@ -155,13 +148,10 @@ addEventListener(
   { passive: true },
 );
 
-function go(next: string, dir: "forward" | "back", opts: { replace?: boolean; instant?: boolean; update: () => void }) {
-  const prevRoute = route.value;
-  const prevKey = screenKey(prevRoute);
+function go(next: string, dir: "forward" | "back", opts: { replace?: boolean; instant?: boolean }) {
+  const prevKey = screenKey(route.value);
   const nextRoute = parse(next);
   const nextKey = screenKey(nextRoute);
-
-  opts.update();
 
   // Same screen (opening/closing a sheet or changing query): keep stack & scroll untouched.
   if (nextKey === prevKey) {
@@ -197,43 +187,33 @@ function go(next: string, dir: "forward" | "back", opts: { replace?: boolean; in
     }
   } else {
     const prevTop = cur[cur.length - 1];
+    const kept = cur.filter((e) => e.key !== nextKey);
     // Replace only removes prevTop if it lives at the current history depth; replacing a sheet
     // pushed above an ancestor (e.g. /new -> /g/id) keeps the ancestor mounted below.
     if (opts.replace && prevTop && prevTop.depth >= depth) {
-      const kept = cur.filter((e) => e.key !== nextKey);
       dropKeys = [prevTop.key];
       nextStack = instant ? [...kept.filter((e) => e.key !== prevTop.key), nextEntry] : [...kept, nextEntry];
     } else {
-      const kept = cur.filter((e) => e.key !== nextKey);
       nextStack = [...kept, nextEntry];
       if (nextStack.length > MAX_STACK) nextStack = nextStack.slice(-MAX_STACK);
     }
   }
 
-  const seq = ++animSeq;
   batch(() => {
     path.value = next;
     route.value = nextRoute;
     stack.value = nextStack;
-    anim.value = instant ? null : { dir, fromKey: prevKey, toKey: nextKey, dropKeys, seq };
+    anim.value = instant ? null : { dir, fromKey: prevKey, toKey: nextKey, dropKeys };
   });
 
-  if (!instant) {
-    animTimer = setTimeout(() => {
-      if (anim.value?.seq === seq) finishAnim();
-    }, ANIM_MS);
-  }
+  if (!instant) animTimer = setTimeout(finishAnim, ANIM_MS);
 }
 
 export function navigate(to: string, opts: { replace?: boolean; back?: boolean } = {}) {
   if (to === path.value) return;
-  go(to, opts.back ? "back" : "forward", {
-    replace: opts.replace,
-    update: () => {
-      if (opts.replace) history.replaceState({ depth }, "", to);
-      else history.pushState({ depth: ++depth }, "", to);
-    },
-  });
+  if (opts.replace) history.replaceState({ depth }, "", to);
+  else history.pushState({ depth: ++depth }, "", to);
+  go(to, opts.back ? "back" : "forward", { replace: opts.replace });
 }
 
 /** Back if we came from inside the app, else replace with the fallback. */
@@ -264,7 +244,7 @@ addEventListener("popstate", (e) => {
   const next = location.pathname + location.search;
   const edgeSwipe = !fromButton && (edgeSwiping || Date.now() - edgeSwipeAt < 650);
   edgeSwiping = false;
-  go(next, dir, { instant: edgeSwipe, update: () => undefined });
+  go(next, dir, { instant: edgeSwipe });
 });
 
 /** Link click handler: client-side navigation for plain left clicks. */
