@@ -10,7 +10,7 @@ Split expenses with friends. `split` is an installable web app for phones, table
 
 - **Local-first.** Data lives in IndexedDB. Changes apply immediately, queue in an outbox, and sync when the network returns. Concurrent edits to the same expense surface a conflict choice so neither edit is dropped.
 - **Exact money.** Amounts use integer minor units everywhere. Splits always net to zero, debts simplify to the fewest payments, and INR settlements generate UPI payment links.
-- **Multi-currency.** Expenses accept 163 currencies with automatic or custom exchange rates, stored in the group currency alongside the original amount.
+- **Multi-currency.** Expenses accept 166 currencies with automatic or custom exchange rates, stored in the group currency alongside the original amount.
 - **Invite-only.** Admins manage the Google account allowlist from `/admin`.
 - **MCP support.** Includes an authenticated MCP server at `/mcp` with OAuth discovery for AI clients.
 - **Small.** `bun run budgets` enforces limits of 60 KB gzipped JS, 10 KB gzipped CSS, and 40 KB fonts (measured at 46.3 KB JS, 7.8 KB CSS, and 10.6 KB fonts).
