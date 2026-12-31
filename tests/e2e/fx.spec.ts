@@ -137,3 +137,48 @@ test("offline: converts at once with the rates already on the device, and syncs 
   const taxi = (await serverGroup(page, gid))!.expenses.find((e) => e.description === "taxi")!;
   expect(taxi).toMatchObject({ amount: total, orig_currency: "GBP", orig_amount: 2000, fx_rate: rate });
 });
+
+test("legacy pre-FX expenses cached without orig_* fields open with their real amount, not N.aN", async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await signIn(page, "asha");
+  const gid = await newGroup(page, "thailand");
+  await btn(page, "+ add").click();
+  await page.fill("#amt", "14934");
+  await page.fill("#desc", "flight");
+  await btn(page, "save").click();
+  await waitIdle(page);
+
+  // Strip orig_currency/orig_amount/fx_rate in IndexedDB to simulate an expense cached before multi-currency shipped.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open("split-v1");
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const d = req.result;
+          const tx = d.transaction("expenses", "readwrite");
+          const store = tx.objectStore("expenses");
+          const all = store.getAll();
+          all.onsuccess = () => {
+            for (const row of all.result as Record<string, unknown>[]) {
+              delete row.orig_currency;
+              delete row.orig_amount;
+              delete row.fx_rate;
+              store.put(row);
+            }
+          };
+          tx.oncomplete = () => {
+            d.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+  );
+
+  await page.reload();
+  await page.locator(".entry", { hasText: "flight" }).click();
+  await expect(page.locator("#amt")).toHaveValue("14934");
+  await ctx.close();
+});

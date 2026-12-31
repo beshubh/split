@@ -78,7 +78,7 @@ function initialState(v: GroupView, eid: string | null): SheetInit {
   }
   const { orig_amount: origAmount, fx_rate: fxRate } = e;
   const ecur = e.orig_currency ?? cur;
-  const foreign = e.orig_currency !== null && origAmount !== null && fxRate !== null;
+  const foreign = e.orig_currency != null && origAmount != null && fxRate != null;
   const over: Override =
     foreign && convertMinor(origAmount, ecur, cur, fxRate) !== e.amount ? { kind: "total", text: moneyToInput(e.amount, cur) } : null;
   let parsed: Partial<SplitInputV1> = {};

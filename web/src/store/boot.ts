@@ -27,7 +27,11 @@ export async function boot(groupVisible: () => boolean) {
     ]);
     const byGroup: Record<string, Member[]> = {};
     for (const m of ms) (byGroup[m.group_id] ??= []).push(m);
-    apply({ groups: gs, members: byGroup, expenses: es });
+    // Expenses cached before multi-currency shipped lack these keys (undefined, not null).
+    const normalized = es.map((e) =>
+      e.orig_currency === undefined ? { ...e, orig_currency: null, orig_amount: null, fx_rate: null } : e,
+    );
+    apply({ groups: gs, members: byGroup, expenses: normalized });
     if (storedMe) me.value = storedMe as Me;
     if (users) appUsers.value = users as AppUser[];
     if (rates) fxLatest.value = rates as LatestRates;
