@@ -1,6 +1,6 @@
 # split
 
-Split expenses with friends. `split` is an installable web app for phones, tablets, and desktops that works offline and runs on Cloudflare's free plan.
+Split expenses with friends. `split` is an installable web app for phones, tablets, and desktops that works offline, runs on Cloudflare's free plan, and has an MCP server (OAuth, read-only or read-write) so an AI assistant can log expenses and check balances for you.
 
 ```
 ┌─┐┌─┐┬  ┬┌┬┐
