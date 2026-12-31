@@ -6,14 +6,14 @@ import { isUuid, uuidv7 } from "../shared/id";
 import { normalizeInvite } from "../shared/invite";
 import * as rules from "../shared/rules";
 import { adminEmails, isAdmin } from "./access";
-import { auth, isLocalHost } from "./auth";
+import { auth } from "./auth";
 import { newInviteCode, sha256hex } from "./crypto";
 import * as db from "./db";
 import { flushEmailQueue, sendInvite, unsubscribePage, verifyUnsubscribe } from "./email";
 import { ApiError, badRequest, notFound } from "./errors";
 import { fxRates } from "./fx";
 import { mcp } from "./mcp";
-import { oauth } from "./oauth";
+import { devLogin, oauth } from "./oauth";
 import { PRIVACY_HTML } from "./privacy";
 
 type AppEnv = { Bindings: CloudflareBindings; Variables: { user: Required<Me> } };
@@ -216,9 +216,7 @@ app.patch("/me", async (c) => {
   return c.json({ ...(await db.updateMe(c.env.DB, c.get("user").id, patch)), is_admin: c.get("user").is_admin });
 });
 
-const devOpen = (c: C) => c.env.DEV_AUTH === "1" && isLocalHost(c.req.url);
-
-app.get("/users", async (c) => c.json({ users: await db.appUsers(c.env.DB, adminEmails(c.env), devOpen(c)) } satisfies UsersResponse));
+app.get("/users", async (c) => c.json({ users: await db.appUsers(c.env.DB, adminEmails(c.env), devLogin(c.env, c.req.url)) } satisfies UsersResponse));
 
 app.get("/oauth/grants", async (c) => c.json({ grants: await db.oauthGrants(c.env.DB, c.get("user").id, Date.now()) } satisfies OAuthGrantsResponse));
 
@@ -230,7 +228,7 @@ app.delete("/oauth/grants/:id", async (c) => {
 app.get("/fx", async (c) => {
   const date = c.req.query("date");
   if (date !== undefined && !rules.isDate(date)) throw badRequest("date must be a real YYYY-MM-DD date");
-  const r = await fxRates(c.env, date ?? null, Date.now(), { dev: devOpen(c) });
+  const r = await fxRates(c.env, date ?? null, Date.now(), { dev: devLogin(c.env, c.req.url) });
   if (!r) throw new ApiError(503, "fx_unavailable", "exchange rates aren't available right now");
   return c.json(r);
 });
@@ -310,7 +308,7 @@ app.post("/groups/:id/members", async (c) => {
 
 async function addAppUser(c: C, g: Group, body: { id: string; user_id: unknown }, mutationId: string): Promise<Response> {
   if (!isUuid(body.user_id)) throw badRequest("user_id must be a UUID");
-  const [target] = await db.appUsers(c.env.DB, adminEmails(c.env), devOpen(c), body.user_id);
+  const [target] = await db.appUsers(c.env.DB, adminEmails(c.env), devLogin(c.env, c.req.url), body.user_id);
   if (!target) throw new ApiError(404, "no_such_user", "that person isn't on split");
   const name = ok(rules.memberName(target.name.slice(0, 40).trim() || "friend"), "name");
   let r = await db.addAppUser(
