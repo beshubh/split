@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CATEGORIES, type SplitMode } from "../../../shared/constants";
 import { convertMinor, crossRate, impliedRate, rateText } from "../../../shared/fx";
 import { currencyInfo, formatMoney, moneyToInput, parseMoney } from "../../../shared/money";
+import type { ExpenseKind } from "../../../shared/api";
 import * as rules from "../../../shared/rules";
 import { type SplitInputV1, splitOwed } from "../../../shared/splitform";
 import { settlementShares, toShares } from "../../../shared/splits";
@@ -33,9 +34,29 @@ function parseRate(s: string): number | null {
 /** A rate or a converted total the person typed in themselves (from a card statement, say). */
 type Override = { kind: "rate" | "total"; text: string } | null;
 
+interface SheetInit {
+  amount: string;
+  desc: string;
+  category: string | null;
+  payer: string;
+  mode: SplitMode;
+  included: Set<string>;
+  typed: Record<string, string>;
+  date: string;
+  kind: ExpenseKind;
+  to: string;
+  ecur: string;
+  rate: number | null;
+  over: Override;
+  /** "currency|date" whose rate is already settled, so opening an expense doesn't refetch it. */
+  fxKey: string;
+  version: number;
+  exists: boolean;
+}
+
 const DUMMY = { mutation_id: "00000000-0000-7000-8000-000000000000", id: "00000000-0000-7000-8000-000000000000" };
 
-function initialState(v: GroupView, eid: string | null) {
+function initialState(v: GroupView, eid: string | null): SheetInit {
   const me = v.group.my_member_id;
   const cur = v.group.currency;
   const e = eid ? findExpense(v.group.id, eid) : undefined;
@@ -43,18 +64,17 @@ function initialState(v: GroupView, eid: string | null) {
     return {
       amount: "",
       desc: "",
-      category: null as string | null,
+      category: null,
       payer: me,
-      mode: "equal" as SplitMode,
+      mode: "equal",
       included: new Set(v.active.map((m) => m.id)),
-      typed: {} as Record<string, string>,
+      typed: {},
       date: today(),
-      kind: "expense" as "expense" | "settlement",
+      kind: "expense",
       to: "",
       ecur: cur,
-      rate: null as number | null,
-      over: null as Override,
-      /** "currency|date" whose rate is already settled, so opening an expense doesn't refetch it. */
+      rate: null,
+      over: null,
       fxKey: "",
       version: 0,
       exists: false,

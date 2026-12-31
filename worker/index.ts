@@ -342,7 +342,7 @@ async function addAppUser(c: C, g: Group, body: { id: string; user_id: unknown }
     // they're in either way; otherwise the group is full (or we're not in it any more).
     await replayed(c, mutationId);
     const held = await db.memberByUser(c.env.DB, target.id, g.id);
-    if (held?.removed_at !== null) throw new ApiError(409, "group_full", `a group can have at most ${LIMITS.maxMembers} people`);
+    if (!held || held.removed_at !== null) throw new ApiError(409, "group_full", `a group can have at most ${LIMITS.maxMembers} people`);
     r = { id: held.id, changed: false };
   }
   const m = await db.memberById(c.env.DB, r.id, g.id);
