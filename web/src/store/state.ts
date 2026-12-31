@@ -114,5 +114,4 @@ export const totals = computed(() => {
   return out;
 });
 
-export const memberName = (v: GroupView, id: string, you = "you") =>
-  id === v.group.my_member_id ? you : (v.byId[id]?.name ?? "someone");
+export const memberName = (v: GroupView, id: string) => (id === v.group.my_member_id ? "you" : (v.byId[id]?.name ?? "someone"));

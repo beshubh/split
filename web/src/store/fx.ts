@@ -23,10 +23,10 @@ const KEEP_DAYS = 30;
 let inflight: Promise<void> | null = null;
 const days = new Map<string, Rates>();
 
-export function refreshFx(force = false): Promise<void> {
+export function refreshFx(): Promise<void> {
   if (inflight) return inflight;
   const cur = fxLatest.value;
-  if (!force && cur && Date.now() - cur.at < FRESH_MS) return Promise.resolve();
+  if (cur && Date.now() - cur.at < FRESH_MS) return Promise.resolve();
   inflight = (async () => {
     try {
       await sessionReady;

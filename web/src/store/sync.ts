@@ -3,11 +3,11 @@
  * Runs on open, when the app becomes visible, when the network returns, after the outbox
  * drains, and every 20 s while a group is on screen. (iOS has no Background Sync.)
  */
-import type { Activity, Expense, SyncResponse } from "../../../shared/api";
+import type { Activity, SyncResponse } from "../../../shared/api";
 import { api } from "./api";
 import { getMeta, rw, wipe } from "./idb";
 import { apply, type Change } from "./local";
-import { kick, onDrained, settleConflict } from "./outbox";
+import { kick, onDrained } from "./outbox";
 import { persist } from "./persist";
 import { resetDevice, sessionReady } from "./session";
 import { isPending } from "./pending";
@@ -71,12 +71,13 @@ async function absorb(res: SyncResponse): Promise<boolean> {
     await resetDevice(res.me);
     return false;
   }
-  const change: Change = { groups: [], members: {}, expenses: [], dropGroups: res.gone, fromServer: true };
-  for (const d of res.groups) {
-    change.groups!.push(d.group);
-    change.members![d.group.id] = d.members;
-    change.expenses!.push(...(d.expenses as Expense[]));
-  }
+  const change: Change = {
+    groups: res.groups.map((d) => d.group),
+    members: Object.fromEntries(res.groups.map((d) => [d.group.id, d.members])),
+    expenses: res.groups.flatMap((d) => d.expenses),
+    dropGroups: res.gone,
+    fromServer: true,
+  };
   const tx = await rw();
   await persist(tx, change);
   const meta = tx.objectStore("meta");
@@ -95,13 +96,7 @@ async function absorb(res: SyncResponse): Promise<boolean> {
 
 // ---------- triggers ----------
 
-let started = false;
-let isGroupVisible: () => boolean = () => false;
-
-export function startSync(groupVisible: () => boolean) {
-  isGroupVisible = groupVisible;
-  if (started) return;
-  started = true;
+export function startSync(isGroupVisible: () => boolean) {
   onDrained(() => void syncNow());
   // Send first; the outbox calls syncNow when it drains, so a pull never races unsent changes.
   document.addEventListener("visibilitychange", () => {
@@ -134,10 +129,6 @@ export async function cachedActivity(gid: string, before: number | null, onCache
 }
 
 // ---------- conflicts and sign-out ----------
-
-export function resolveConflict(id: string, pick: "mine" | "theirs") {
-  void settleConflict(id, pick);
-}
 
 /** Ends the session and deletes everything on this device. The UI warns first if the outbox isn't empty. */
 /** `next`: where to go after signing in again (e.g. back to an invite, as another account). */

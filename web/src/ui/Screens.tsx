@@ -8,8 +8,9 @@ import { formatMoney } from "../../../shared/money";
 import * as rules from "../../../shared/rules";
 import { addMember, joinInvite, previewInvite, removeMember, rotateInvite, updateGroup, updateMe } from "../store/actions";
 import { api } from "../store/api";
+import { settleConflict } from "../store/outbox";
 import { sessionReady } from "../store/session";
-import { cachedActivity, resolveConflict, signOut, syncNow } from "../store/sync";
+import { cachedActivity, signOut, syncNow } from "../store/sync";
 import { appUsers, conflicts, groups, groupView, me, memberName, members, outboxCount, say } from "../store/state";
 import { Band, Btn, Empty, Field, Logo, Money, Pane, Rule, Status, Top } from "./components";
 import { dayLabel } from "./format";
@@ -999,10 +1000,10 @@ export function ConflictsScreen() {
                 {card("theirs (on the server)", c.theirs && c.theirs.deleted_at === null ? c.theirs : null, c.theirs ? "they deleted it" : "it isn't on the server")}
               </div>
               <div class="actions">
-                <Btn primary onClick={() => resolveConflict(c.id, "mine")}>
+                <Btn primary onClick={() => void settleConflict(c.id, "mine")}>
                   keep mine
                 </Btn>
-                <Btn onClick={() => resolveConflict(c.id, "theirs")}>keep theirs</Btn>
+                <Btn onClick={() => void settleConflict(c.id, "theirs")}>keep theirs</Btn>
               </div>
             </section>
           );

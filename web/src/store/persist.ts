@@ -1,7 +1,6 @@
 /** Writing a Change into IndexedDB, inside a transaction the caller owns. */
-import type { RW } from "./idb";
+import type { Meta, RW } from "./idb";
 import { type Change, keepLocal, memberPending, screenServer } from "./local";
-import type { Meta } from "./idb";
 
 export async function persist(tx: RW, change: Change) {
   const c = screenServer(change);

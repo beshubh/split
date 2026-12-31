@@ -37,9 +37,8 @@ export function loadDemo(big: boolean) {
     const n = seq++;
     exp.push({
       id: id(5000 + n), group_id: gid, kind, description: desc, category: cat, amount, spent_on: day, split_mode: kind === "settlement" ? "exact" : "equal",
-      split_input: "{}", created_by: payer, updated_by: payer, created_at: t + n * 1000, updated_at: t + n * 1000, deleted_at: null, version: n,
+      split_input: "{}", created_by: payer, updated_by: payer, created_at: t + n * 1000, updated_at: t + n * 1000, deleted_at: null, version: n, shares,
     } as LocalExpense);
-    exp[exp.length - 1]!.shares = shares;
   };
   const goa = id(100);
   const [you, asha, rahul, meera] = [id(201), id(202), id(203), id(204)];
