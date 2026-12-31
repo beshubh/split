@@ -8,7 +8,7 @@ import { LIMITS, SESSION_COOKIE, SESSION_DAYS } from "../shared/constants";
 import { uuidv7 } from "../shared/id";
 import { normalizeEmail } from "../shared/rules";
 import { mayEnter } from "./access";
-import { randomToken, sha256b64url, sha256hex } from "./crypto";
+import { fromB64url, randomToken, sha256b64url, sha256hex } from "./crypto";
 import * as db from "./db";
 import { ApiError } from "./errors";
 
@@ -73,9 +73,7 @@ interface IdTokenClaims {
 function decodeJwtPayload(jwt: string): IdTokenClaims {
   const part = jwt.split(".")[1];
   if (!part) throw new Error("malformed id token");
-  const b64 = part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=");
-  const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
-  return JSON.parse(new TextDecoder().decode(bytes)) as IdTokenClaims;
+  return JSON.parse(new TextDecoder().decode(fromB64url(part))) as IdTokenClaims;
 }
 
 const displayName = (name: string | undefined, email: string) => {
@@ -96,29 +94,27 @@ export const auth = new Hono<Env>();
 auth.get("/google", async (c) => {
   if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET) throw new ApiError(500, "not_configured", "Google sign-in isn't configured yet");
   const tx: OAuthTx = { state: randomToken(16), verifier: randomToken(32), nonce: randomToken(16), next: safeNext(c.req.query("next")) };
-  {
-    const origin = new URL(c.req.url).origin;
-    const url = new URL(GOOGLE_AUTH);
-    url.search = new URLSearchParams({
-      client_id: c.env.GOOGLE_CLIENT_ID,
-      redirect_uri: `${origin}/api/auth/callback`,
-      response_type: "code",
-      scope: "openid email profile",
-      state: tx.state,
-      nonce: tx.nonce,
-      code_challenge: await sha256b64url(tx.verifier),
-      code_challenge_method: "S256",
-      prompt: "select_account",
-    }).toString();
-    setCookie(c, OAUTH_COOKIE, btoa(JSON.stringify(tx)), {
-      httpOnly: true,
-      secure: secure(c),
-      sameSite: "Lax",
-      path: "/api/auth",
-      maxAge: 600,
-    });
-    return c.redirect(url.toString(), 302);
-  }
+  const origin = new URL(c.req.url).origin;
+  const url = new URL(GOOGLE_AUTH);
+  url.search = new URLSearchParams({
+    client_id: c.env.GOOGLE_CLIENT_ID,
+    redirect_uri: `${origin}/api/auth/callback`,
+    response_type: "code",
+    scope: "openid email profile",
+    state: tx.state,
+    nonce: tx.nonce,
+    code_challenge: await sha256b64url(tx.verifier),
+    code_challenge_method: "S256",
+    prompt: "select_account",
+  }).toString();
+  setCookie(c, OAUTH_COOKIE, btoa(JSON.stringify(tx)), {
+    httpOnly: true,
+    secure: secure(c),
+    sameSite: "Lax",
+    path: "/api/auth",
+    maxAge: 600,
+  });
+  return c.redirect(url.toString(), 302);
 });
 
 auth.get("/callback", async (c) => {
@@ -158,28 +154,31 @@ auth.get("/callback", async (c) => {
   } catch {
     return toLogin(c, "token", tx.next);
   }
-  const ok =
-    GOOGLE_ISSUERS.has(claims.iss ?? "") &&
-    claims.aud === c.env.GOOGLE_CLIENT_ID &&
-    typeof claims.exp === "number" &&
-    claims.exp * 1000 > Date.now() &&
-    claims.nonce === tx.nonce &&
-    typeof claims.sub === "string" &&
-    typeof claims.email === "string" &&
-    claims.email_verified === true;
-  if (!ok) return toLogin(c, "token", tx.next);
+  if (
+    !(
+      GOOGLE_ISSUERS.has(claims.iss ?? "") &&
+      claims.aud === c.env.GOOGLE_CLIENT_ID &&
+      typeof claims.exp === "number" &&
+      claims.exp * 1000 > Date.now() &&
+      claims.nonce === tx.nonce &&
+      typeof claims.sub === "string" &&
+      typeof claims.email === "string" &&
+      claims.email_verified === true
+    )
+  )
+    return toLogin(c, "token", tx.next);
 
   // Invite-only: check before anything is created. Not allowed means no user row and no session.
   // The login screen names the account and offers another one; `next` survives, so a group invite
   // link still works after switching accounts.
-  const email = normalizeEmail(claims.email!);
+  const email = normalizeEmail(claims.email);
   if (!(await mayEnter(c.env, email))) {
     return toLogin(c, "not_invited", tx.next, { email });
   }
 
   const userId = await db.upsertUser(
     c.env.DB,
-    { id: uuidv7(), sub: claims.sub!, email: claims.email!, name: displayName(claims.name, claims.email!) },
+    { id: uuidv7(), sub: claims.sub, email: claims.email, name: displayName(claims.name, claims.email) },
     Date.now(),
   );
   await startSession(c, userId);

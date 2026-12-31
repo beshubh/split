@@ -1,6 +1,6 @@
 const enc = new TextEncoder();
 
-export function randomToken(bytes = 32): string {
+export function randomToken(bytes: number): string {
   const b = new Uint8Array(bytes);
   crypto.getRandomValues(b);
   return b64url(b);
