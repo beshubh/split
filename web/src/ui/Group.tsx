@@ -158,7 +158,6 @@ export function GroupScreen({ gid }: { gid: string }) {
     setScroller(el);
   }, []);
   if (!v) return <GroupPending state={state} />;
-  const cur = v.group.currency;
   const settled = v.mine === 0;
   return (
     <div class="screen">
@@ -184,7 +183,7 @@ export function GroupScreen({ gid }: { gid: string }) {
           </div>
           <div class="hero stance">
             <span class="say">{stance(v)}</span>
-            {settled ? <span class="v dim">all square</span> : <Money v={v.mine} cur={cur} sign class="v" />}
+            {settled ? <span class="v dim">all square</span> : <Money v={v.mine} cur={v.group.currency} sign class="v" />}
             {!settled && (
               <Btn href={`/g/${gid}/settle`} class="go">
                 settle up

@@ -77,9 +77,14 @@ function fullSettleAmount(v: GroupView | null, payer: string, payee: string): nu
   return d < 0 && c > 0 ? Math.min(-d, c) : 0;
 }
 
+function onlyOther(v: GroupView, id: string): string {
+  const [only, ...rest] = v.active.filter((m) => m.id !== id);
+  return only && !rest.length ? only.id : "";
+}
+
 export function PaySheet({ gid, from, to }: { gid: string; from: string; to: string }) {
   const v = groupView(gid).value;
-  const initPayee = to === "-" ? (v && v.active.filter((m) => m.id !== from).length === 1 ? v.active.find((m) => m.id !== from)!.id : "") : to;
+  const initPayee = to === "-" ? (v ? onlyOther(v, from) : "") : to;
   const initFull = fullSettleAmount(v, from, initPayee);
   const [payer, setPayer] = useState(from);
   const [payee, setPayee] = useState(initPayee);
@@ -95,7 +100,7 @@ export function PaySheet({ gid, from, to }: { gid: string; from: string; to: str
   useEffect(() => {
     if (!v || hadGroupRef.current) return;
     hadGroupRef.current = true;
-    const nextPayee = payee || (v.active.filter((m) => m.id !== payer).length === 1 ? v.active.find((m) => m.id !== payer)!.id : "");
+    const nextPayee = payee || onlyOther(v, payer);
     if (nextPayee && nextPayee !== payee) setPayee(nextPayee);
     if (!dirtyRef.current) {
       const nextFull = fullSettleAmount(v, payer, nextPayee);
@@ -118,14 +123,13 @@ export function PaySheet({ gid, from, to }: { gid: string; from: string; to: str
   const me = v.group.my_member_id;
   const payeeMember = v.byId[payee];
   const minor = parseMoney(amount, cur);
-  const parent = `/g/${gid}/settle`;
   const valid = minor !== null && minor > 0 && payer && payee && payer !== payee;
   const upi = cur === "INR" && payer === me && payeeMember?.upi_id ? payeeMember.upi_id : null;
 
   const record = () => {
     if (!valid) return setErr(!payee ? "pick who was paid" : "enter an amount");
     sessionStorage.removeItem(PENDING_KEY);
-    settle(gid, payer, payee, minor!);
+    settle(gid, payer, payee, minor);
     say("payment recorded");
     navigate(`/g/${gid}`, { replace: true, back: true });
   };
@@ -133,7 +137,7 @@ export function PaySheet({ gid, from, to }: { gid: string; from: string; to: str
   return (
     <Sheet
       title="record payment"
-      parent={parent}
+      parent={`/g/${gid}/settle`}
       onClose={() => sessionStorage.removeItem(PENDING_KEY)}
       foot={
         asking ? undefined : (
@@ -252,7 +256,7 @@ export function PaySheet({ gid, from, to }: { gid: string; from: string; to: str
           {upi && valid && (
             <div class="actions">
               <Btn
-                href={upiLink({ pa: upi, pn: payeeMember!.name, amount: minor!, note: `${v.group.name} via ${APP_NAME}` })}
+                href={upiLink({ pa: upi, pn: payeeMember!.name, amount: minor, note: `${v.group.name} via ${APP_NAME}` })}
                 external
                 primary
                 onClick={() => sessionStorage.setItem(PENDING_KEY, JSON.stringify({ gid, payer, payee, minor }))}

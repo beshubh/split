@@ -32,7 +32,7 @@ function GroupRow({ gid }: { gid: string }) {
       : "just you so far";
   const settled = v.mine === 0;
   return (
-    <a class={`row grp${settled ? " done" : ""}`} href={`/g/${gid}`} onClick={link} style={{ "--g": groupHue(gid) } as Record<string, string>}>
+    <a class={`row grp${settled ? " done" : ""}`} href={`/g/${gid}`} onClick={link} style={{ "--g": groupHue(gid) }}>
       <span class="blk" aria-hidden="true">
         {monogram(g.name)}
       </span>
