@@ -16,7 +16,7 @@ import { mcp } from "./mcp";
 import { oauth } from "./oauth";
 import { PRIVACY_HTML } from "./privacy";
 
-type AppEnv = { Bindings: CloudflareBindings; Variables: { user: Me } };
+type AppEnv = { Bindings: CloudflareBindings; Variables: { user: Required<Me> } };
 type C = Context<AppEnv>;
 
 const MAX_BODY = 64 * 1024;
@@ -94,7 +94,7 @@ app.use("*", async (c, next) => {
 app.route("/auth", auth);
 
 /** The signed-in person, or null. `is_admin` is worked out here so every response that returns Me carries it. */
-async function sessionUser(c: C): Promise<Me | null> {
+async function sessionUser(c: C): Promise<Required<Me> | null> {
   const token = getCookie(c, SESSION_COOKIE);
   const user = token ? await db.userBySession(c.env.DB, await sha256hex(token), Date.now()) : null;
   return user && { ...user, is_admin: isAdmin(c.env, user.email) };
@@ -220,13 +220,15 @@ app.patch("/me", async (c) => {
     patch.email_notifications = body.email_notifications;
   }
   if (!Object.keys(patch).length) throw badRequest("nothing to change");
-  return c.json({ ...(await db.updateMe(c.env.DB, c.get("user").id, patch)), is_admin: c.get("user").is_admin === true });
+  return c.json({ ...(await db.updateMe(c.env.DB, c.get("user").id, patch)), is_admin: c.get("user").is_admin });
 });
 
 // ---------- people on the app ----------
 
 /** The localhost dev login is on, so the accounts it makes count as people on the app. */
 const devOpen = (c: C) => c.env.DEV_AUTH === "1" && isLocalHost(c.req.url);
+
+app.get("/users", async (c) => c.json({ users: await db.appUsers(c.env.DB, adminEmails(c.env), devOpen(c)) } satisfies UsersResponse));
 
 // ---------- apps connected over OAuth (the MCP server) ----------
 
@@ -236,8 +238,6 @@ app.delete("/oauth/grants/:id", async (c) => {
   if (!(await db.revokeGrant(c.env.DB, c.get("user").id, uuidParam(c.req.param("id"))))) throw notFound("no such connected app");
   return c.json({ ok: true });
 });
-
-app.get("/users", async (c) => c.json({ users: await db.appUsers(c.env.DB, adminEmails(c.env), devOpen(c)) } satisfies UsersResponse));
 
 // ---------- exchange rates ----------
 
@@ -281,7 +281,7 @@ app.patch("/groups/:id", async (c) => {
   const mutationId = ok(rules.mutationId(body));
   const name = body.name === undefined ? undefined : ok(rules.groupName(body.name), "name");
   if (body.archived !== undefined && typeof body.archived !== "boolean") throw badRequest("archived must be true or false");
-  const archived = body.archived as boolean | undefined;
+  const archived = body.archived;
   if (name === undefined && archived === undefined) throw badRequest("nothing to change");
   const done = await db.updateGroup(
     c.env.DB,
@@ -313,7 +313,7 @@ app.post("/groups/:id/members", async (c) => {
   const body = await json(c);
   const mutationId = ok(rules.mutationId(body));
   if (!isUuid(body.id)) throw badRequest("id must be a UUID");
-  if (body.user_id !== undefined && body.user_id !== null) return addAppUser(c, g, body, mutationId);
+  if (body.user_id !== undefined && body.user_id !== null) return addAppUser(c, g, { id: body.id, user_id: body.user_id }, mutationId);
   const name = ok(rules.memberName(body.name), "name");
   const done = await db.addMember(
     c.env.DB,
@@ -327,25 +327,27 @@ app.post("/groups/:id/members", async (c) => {
 });
 
 /** Adding someone who's on the app: linked to their account, or their old row back if they'd left. */
-async function addAppUser(c: C, g: Group, body: Record<string, unknown>, mutationId: string): Promise<Response> {
+async function addAppUser(c: C, g: Group, body: { id: string; user_id: unknown }, mutationId: string): Promise<Response> {
   if (!isUuid(body.user_id)) throw badRequest("user_id must be a UUID");
   const [target] = await db.appUsers(c.env.DB, adminEmails(c.env), devOpen(c), body.user_id);
   if (!target) throw new ApiError(404, "no_such_user", "that person isn't on split");
   const name = ok(rules.memberName(target.name.slice(0, 40).trim() || "friend"), "name");
-  const args = { mutationId, userId: c.get("user").id, groupId: g.id, byMemberId: g.my_member_id, memberId: body.id as string, targetUserId: target.id, name, activityId: uuidv7() };
-  const r = await db.addAppUser(c.env.DB, args, Date.now());
-  let id = r?.id;
+  let r = await db.addAppUser(
+    c.env.DB,
+    { mutationId, userId: c.get("user").id, groupId: g.id, byMemberId: g.my_member_id, memberId: body.id, targetUserId: target.id, name, activityId: uuidv7() },
+    Date.now(),
+  );
   if (!r) {
     // Refused. A retry of this same add, or someone adding them at the same moment, means
     // they're in either way; otherwise the group is full (or we're not in it any more).
     await replayed(c, mutationId);
     const held = await db.memberByUser(c.env.DB, target.id, g.id);
     if (held?.removed_at !== null) throw new ApiError(409, "group_full", `a group can have at most ${LIMITS.maxMembers} people`);
-    id = held.id;
+    r = { id: held.id, changed: false };
   }
-  const m = await db.memberById(c.env.DB, id!, g.id);
+  const m = await db.memberById(c.env.DB, r.id, g.id);
   if (!m) throw new ApiError(409, "group_full", `a group can have at most ${LIMITS.maxMembers} people`);
-  return c.json(m, r?.changed ? 201 : 200);
+  return c.json(m, r.changed ? 201 : 200);
 }
 
 app.delete("/groups/:id/members/:mid", async (c) => {
@@ -370,8 +372,8 @@ app.delete("/groups/:id/members/:mid", async (c) => {
 
 // ---------- invites ----------
 
-const inviteParam = (v: string | undefined) => {
-  const code = normalizeInvite(v ?? "");
+const inviteParam = (v: string) => {
+  const code = normalizeInvite(v);
   if (!code) throw notFound("no such invite");
   return code;
 };
@@ -508,12 +510,7 @@ root.route("/mcp", mcp);
 
 /** Every 15 minutes (wrangler.jsonc triggers): send the email digests. */
 async function scheduled(_controller: ScheduledController, env: CloudflareBindings, ctx: ExecutionContext) {
-  ctx.waitUntil(
-    flushEmailQueue(env, Date.now()).then(
-      () => undefined,
-      (e: unknown) => console.error("email: flush failed", e),
-    ),
-  );
+  ctx.waitUntil(flushEmailQueue(env, Date.now()).catch((e: unknown) => console.error("email: flush failed", e)));
 }
 
 export default { fetch: root.fetch, scheduled } satisfies ExportedHandler<CloudflareBindings>;
