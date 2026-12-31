@@ -10,7 +10,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Me, OAuthScope } from "../shared/api";
 import { APP_NAME, SESSION_COOKIE } from "../shared/constants";
 import { uuidv7 } from "../shared/id";
-import { cleanText } from "../shared/rules";
+import { cleanText, type Result } from "../shared/rules";
 import { adminEmails } from "./access";
 import { isLocalHost } from "./auth";
 import { randomToken, safeEqual, sha256b64url, sha256hex } from "./crypto";
@@ -42,7 +42,6 @@ export const resourceMetadataOf = (c: Context) => `${originOf(c)}/.well-known/oa
 /** The localhost dev login is on, so the accounts it made count as people who may sign in. */
 export const devLogin = (env: { DEV_AUTH?: string }, url: string) => env.DEV_AUTH === "1" && isLocalHost(url);
 const secure = (c: Context) => new URL(c.req.url).protocol === "https:";
-const sha = sha256hex;
 
 /** May this user sign in right now? Admins, the allowlist, or a dev account while dev login is on. */
 async function userMayEnter(c: C, userId: string): Promise<boolean> {
@@ -92,7 +91,7 @@ export function redirectUriProblem(v: unknown): string | null {
 }
 
 /** The registered name, tidied; the default when none is given. */
-function clientName(v: unknown): { ok: true; value: string } | { ok: false; error: string } {
+function clientName(v: unknown): Result<string> {
   if (v === undefined || v === null) return { ok: true, value: DEFAULT_CLIENT_NAME };
   if (typeof v !== "string") return { ok: false, error: "client_name must be text" };
   const r = cleanText(v, CLIENT_NAME_MAX);
@@ -112,12 +111,11 @@ async function bodyText(c: C, max: number): Promise<string | null> {
 }
 
 /** A form-urlencoded body, or a JSON object of strings (some clients send JSON). */
-async function readParams(c: C, max: number, allowJson: boolean): Promise<Params> {
-  const text = await bodyText(c, max);
+async function readParams(c: C, allowJson: boolean): Promise<Params> {
+  const text = await bodyText(c, MAX_FORM);
   if (text === null) return { ok: false, status: 413, error: "request body too large" };
   const type = (c.req.header("Content-Type") ?? "").toLowerCase();
   const p = new Map<string, string>();
-  let dup = false;
   if (allowJson && type.startsWith("application/json")) {
     let v: unknown;
     try {
@@ -127,9 +125,10 @@ async function readParams(c: C, max: number, allowJson: boolean): Promise<Params
     }
     if (typeof v !== "object" || v === null || Array.isArray(v)) return { ok: false, status: 400, error: "body must be a JSON object" };
     for (const [k, x] of Object.entries(v)) if (typeof x === "string") p.set(k, x);
-    return { ok: true, p, dup };
+    return { ok: true, p, dup: false };
   }
   if (!type.startsWith("application/x-www-form-urlencoded")) return { ok: false, status: 400, error: "send application/x-www-form-urlencoded" };
+  let dup = false;
   for (const [k, x] of new URLSearchParams(text)) {
     if (p.has(k)) dup = true;
     p.set(k, x);
@@ -160,8 +159,7 @@ const open = (methods: string) => async (c: C, next: Next) => {
   c.res.headers.set("Access-Control-Allow-Origin", "*");
 };
 
-type OAuthStatus = 400 | 401 | 413 | 500;
-const oauthError = (c: C, status: OAuthStatus, error: string, description: string) => c.json({ error, error_description: description }, status);
+const oauthError = (c: C, status: 400 | 413 | 500, error: string, description: string) => c.json({ error, error_description: description }, status);
 
 export const oauth = new Hono<Env>();
 
@@ -246,7 +244,7 @@ function resourceOk(c: C, v: string | undefined): boolean {
   return v === undefined || v.replace(/\/+$/, "") === resourceOf(c);
 }
 
-async function tokenResponse(c: C, a: { grantId?: string; clientId: string; userId: string; scope: OAuthScope; resource: string | null; rotate?: string }) {
+async function tokenResponse(c: C, a: { clientId: string; userId: string; scope: OAuthScope; resource: string | null; rotate?: string }) {
   const access = randomToken(32);
   const refresh = randomToken(32);
   const now = Date.now();
@@ -256,8 +254,8 @@ async function tokenResponse(c: C, a: { grantId?: string; clientId: string; user
     const r = await db.rotateTokens(c.env.DB, {
       oldRefreshHash: a.rotate,
       clientId: a.clientId,
-      accessHash: await sha(access),
-      refreshHash: await sha(refresh),
+      accessHash: await sha256hex(access),
+      refreshHash: await sha256hex(refresh),
       scope: a.scope,
       now,
       accessExpires,
@@ -271,8 +269,8 @@ async function tokenResponse(c: C, a: { grantId?: string; clientId: string; user
         id: uuidv7(now),
         client_id: a.clientId,
         user_id: a.userId,
-        access_hash: await sha(access),
-        refresh_hash: await sha(refresh),
+        access_hash: await sha256hex(access),
+        refresh_hash: await sha256hex(refresh),
         scope: a.scope,
         resource: a.resource,
         now,
@@ -286,7 +284,7 @@ async function tokenResponse(c: C, a: { grantId?: string; clientId: string; user
 }
 
 oauth.post("/oauth/token", async (c) => {
-  const r = await readParams(c, MAX_FORM, true);
+  const r = await readParams(c, true);
   if (!r.ok) return oauthError(c, r.status, "invalid_request", r.error);
   if (r.dup) return oauthError(c, 400, "invalid_request", "a parameter appears more than once");
   const p = (k: string) => r.p.get(k) || undefined;
@@ -302,7 +300,7 @@ oauth.post("/oauth/token", async (c) => {
     const verifier = p("code_verifier");
     if (!code || !clientId || !redirectUri || !verifier) return oauthError(c, 400, "invalid_request", "code, client_id, redirect_uri and code_verifier are required");
     // Used up whatever happens next: a code is good for one try.
-    const row = await db.consumeAuthCode(c.env.DB, await sha(code), admins, dev);
+    const row = await db.consumeAuthCode(c.env.DB, await sha256hex(code), admins, dev);
     if (!row || row.expires_at <= Date.now()) return oauthError(c, 400, "invalid_grant", "that code is unknown, expired or already used");
     if (row.client_id !== clientId) return oauthError(c, 400, "invalid_grant", "that code was issued to another client");
     if (row.redirect_uri !== redirectUri) return oauthError(c, 400, "invalid_grant", "redirect_uri doesn't match the authorization request");
@@ -316,7 +314,7 @@ oauth.post("/oauth/token", async (c) => {
   if (grant === "refresh_token") {
     const refresh = p("refresh_token");
     if (!refresh || !clientId) return oauthError(c, 400, "invalid_request", "refresh_token and client_id are required");
-    const hash = await sha(refresh);
+    const hash = await sha256hex(refresh);
     const g = await db.grantByRefresh(c.env.DB, hash, admins, dev);
     if (!g || g.client_id !== clientId) return oauthError(c, 400, "invalid_grant", "that refresh token is unknown, used or revoked");
     if (g.refresh_expires_at <= Date.now() || !g.allowed) {
@@ -337,12 +335,12 @@ oauth.post("/oauth/token", async (c) => {
 });
 
 oauth.post("/oauth/revoke", async (c) => {
-  const r = await readParams(c, MAX_FORM, true);
+  const r = await readParams(c, true);
   if (!r.ok) return oauthError(c, r.status, "invalid_request", r.error);
   const token = r.p.get("token");
   if (!token) return oauthError(c, 400, "invalid_request", "token is required");
   // RFC 7009: unknown or already revoked tokens are answered the same way.
-  await db.revokeToken(c.env.DB, await sha(token), r.p.get("client_id") || null);
+  await db.revokeToken(c.env.DB, await sha256hex(token), r.p.get("client_id") || null);
   return c.json({});
 });
 
@@ -400,7 +398,7 @@ async function checkAuthorize(c: C, params: Map<string, string>, dup: Set<string
 
 async function sessionUser(c: C): Promise<Me | null> {
   const token = getCookie(c, SESSION_COOKIE);
-  return token ? db.userBySession(c.env.DB, await sha(token), Date.now()) : null;
+  return token ? db.userBySession(c.env.DB, await sha256hex(token), Date.now()) : null;
 }
 
 const notInvited = (c: C) => errorPage(c, 403, "not invited", `this google account can't sign in to ${APP_NAME}, so it can't connect apps either.`);
@@ -429,7 +427,7 @@ oauth.get("/oauth/authorize", async (c) => {
 oauth.post("/oauth/authorize", async (c) => {
   // The consent form posts to itself: anything else is another site trying to approve for them.
   if (c.req.header("Origin") !== originOf(c)) return errorPage(c, 403, "request from another site", "go back to the app and connect again.");
-  const form = await readParams(c, MAX_FORM, false);
+  const form = await readParams(c, false);
   const csrf = getCookie(c, CSRF_COOKIE);
   deleteCookie(c, CSRF_COOKIE, { path: "/oauth", secure: secure(c) });
   if (!form.ok) return errorPage(c, form.status, "this didn't work", "go back to the app and connect again.");
@@ -455,7 +453,7 @@ oauth.post("/oauth/authorize", async (c) => {
   const code = randomToken(32);
   const now = Date.now();
   await db.createAuthCode(c.env.DB, {
-    code_hash: await sha(code),
+    code_hash: await sha256hex(code),
     client_id: r.req.client.client_id,
     user_id: user.id,
     redirect_uri: r.req.redirect_uri,
