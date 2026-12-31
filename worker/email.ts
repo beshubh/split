@@ -269,10 +269,10 @@ async function sendEmail(
 }
 
 /** The invite after an admin adds someone to the allowlist. False when not sent (no key, or Resend said no). */
-export async function sendInvite(env: EmailEnv, to: string, by: { name: string; email: string }, now: number, fetcher: typeof fetch = fetch): Promise<boolean> {
+export async function sendInvite(env: EmailEnv, to: string, by: { name: string; email: string }, now: number): Promise<boolean> {
   const key = env.RESEND_API_KEY;
   if (!key) return false;
-  const r = await sendEmail(key, renderInvite(to, by), `invite/${await sha256hex(`${to}:${now}`)}`, fetcher);
+  const r = await sendEmail(key, renderInvite(to, by), `invite/${await sha256hex(`${to}:${now}`)}`, fetch);
   if (!r.ok) console.warn(`email: invite not sent (${r.error})`);
   return r.ok;
 }
@@ -306,7 +306,7 @@ export async function flushEmailQueue(env: EmailEnv, now: number, opts: { fetche
     const [userId, list] = queue[i]!;
     const ids = list.map((r) => r.id).sort();
     const person = people.get(userId);
-    const items = list.map(parseItem).filter((x): x is DigestItem => x !== null);
+    const items = list.map(parseItem).filter((x) => x !== null);
     if (!person || !items.length) {
       await db.dropEmails(env.DB, ids);
       continue;

@@ -5,7 +5,7 @@
  * Balances and summaries are summed by SQLite; nothing loads a whole expense table.
  */
 import { describeActivity } from "../shared/activity";
-import type { Expense, ExpenseKind, ExpenseWrite, Group, Me, Share } from "../shared/api";
+import type { Expense, ExpenseKind, ExpenseWrite, Group, Me } from "../shared/api";
 import { ACTIVITY_PAGE, CATEGORIES, LIMITS, SPLIT_MODES, type SplitMode } from "../shared/constants";
 import { isCurrency } from "../shared/currencies";
 import { convertMinor, crossRate, impliedRate, rateText } from "../shared/fx";
@@ -251,7 +251,6 @@ async function ledger(ctx: ToolCtx, g: Group) {
   const { members, balances } = await db.groupLedger(ctx.env.DB, g.id);
   const names = namesOf(members);
   return {
-    members,
     names,
     balances,
     out: {
@@ -433,7 +432,7 @@ interface Tool {
   name: string;
   title: string;
   description: string;
-  inputSchema: Json;
+  inputSchema: ReturnType<typeof obj>;
   write: boolean;
   destructive: boolean;
   idempotent: boolean;
@@ -852,7 +851,7 @@ const TOOLS: Tool[] = [
         conflict(now, names, groupCur, w.me, base);
       }
       const g = await myGroup(ctx, e.group_id);
-      const involved = new Set([...e.shares, ...updated.shares].map((s: Share) => s.member_id));
+      const involved = new Set([...e.shares, ...updated.shares].map((s) => s.member_id));
       return { expense: expenseOut(updated, names, groupCur, w.me), ...(await balancesFor(ctx, g, involved)) };
     },
   },
@@ -1107,12 +1106,11 @@ async function addPerson(ctx: ToolCtx, groupId: string, byMemberId: string, p: P
     if (!ok) throw new ToolError(full);
     return { member: { member_id: memberId, name: p.name, on_app: false }, added: true };
   }
-  const r = await db.addAppUser(
+  let held = await db.addAppUser(
     ctx.env.DB,
     { mutationId, userId: ctx.user.id, groupId, byMemberId, memberId, targetUserId: p.userId, name: p.name, activityId: uuidv7(ctx.now) },
     ctx.now,
   );
-  let held = r;
   if (!held) {
     // Refused: someone added them at the same moment (they're in either way), or the group is full.
     const now = await db.memberByUser(ctx.env.DB, p.userId, groupId);
@@ -1137,8 +1135,7 @@ export const toolList = () =>
 export const findTool = (name: string) => TOOLS.find((t) => t.name === name);
 
 export async function runTool(ctx: ToolCtx, tool: Tool, args: Json): Promise<Json> {
-  const props = Object.keys((tool.inputSchema as { properties: Json }).properties);
-  return tool.run(ctx, new Args(args, props));
+  return tool.run(ctx, new Args(args, Object.keys(tool.inputSchema.properties)));
 }
 
 // ---------- prompts ----------
@@ -1156,7 +1153,7 @@ export const PROMPTS = [
     description: "Who owes whom in a group right now, and the fewest payments that settle it.",
     arguments: [{ name: "group_id", description: "The group, from list_groups.", required: true }],
   },
-];
+] as const;
 
 export class PromptError extends Error {}
 
@@ -1165,7 +1162,7 @@ export async function getPrompt(ctx: ToolCtx, name: string, args: Record<string,
   if (name === "split_receipt") {
     const group = typeof args.group_name === "string" && args.group_name.trim() ? args.group_name.trim().slice(0, LIMITS.groupName) : null;
     return {
-      description: PROMPTS[0]!.description,
+      description: PROMPTS[0].description,
       messages: [
         text(
           [
@@ -1188,7 +1185,7 @@ export async function getPrompt(ctx: ToolCtx, name: string, args: Record<string,
     if (!g) throw new PromptError(NO_GROUP);
     const l = await ledger(ctx, g);
     return {
-      description: `${PROMPTS[1]!.description} (${g.name})`,
+      description: `${PROMPTS[1].description} (${g.name})`,
       messages: [
         text(
           [

@@ -25,8 +25,6 @@ const INSTRUCTIONS =
   "Positive balances mean someone is owed money, negative that they owe. To edit or delete an expense, pass the version you last read as base_version. " +
   "Changes are seen by everyone in the group: confirm with the user before adding, editing or deleting anything.";
 
-type Id = string | number;
-
 const BASE_HEADERS = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
@@ -41,7 +39,7 @@ function reply(body: unknown, status = 200, extra: Record<string, string> = {}):
   });
 }
 
-const rpcError = (id: Id | null, code: number, message: string, status = 200, extra: Record<string, string> = {}) =>
+const rpcError = (id: string | number | null, code: number, message: string, status = 200, extra: Record<string, string> = {}) =>
   reply({ jsonrpc: "2.0", id, error: { code, message } }, status, extra);
 
 const challenge = (c: C, error?: string, more = "") =>
@@ -106,7 +104,7 @@ mcp.post("/", async (c) => {
   if (Array.isArray(msg)) return rpcError(null, -32600, "send one JSON-RPC message per request: batches aren't supported", 400);
   if (typeof msg !== "object" || msg === null) return rpcError(null, -32600, "invalid request", 400);
   const m = msg as { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown };
-  const hasId = "id" in m && m.id !== undefined;
+  const hasId = m.id !== undefined;
   const id = typeof m.id === "string" || (typeof m.id === "number" && Number.isFinite(m.id)) ? m.id : null;
   if (m.jsonrpc !== "2.0") return rpcError(id, -32600, 'invalid request: jsonrpc must be "2.0"', 400);
   // A notification, or a response to something we never asked: accepted, nothing to say.
@@ -142,7 +140,7 @@ mcp.post("/", async (c) => {
         });
       }
       const args = params.arguments ?? {};
-      if (typeof args !== "object" || args === null || Array.isArray(args)) return ok(toolFailure(new ToolError("arguments must be an object")));
+      if (typeof args !== "object" || Array.isArray(args)) return ok(toolFailure(new ToolError("arguments must be an object")));
       try {
         const result = await runTool(ctx, tool, args as Record<string, unknown>);
         return ok({ content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent: result });
