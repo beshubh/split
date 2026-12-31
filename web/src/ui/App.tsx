@@ -2,9 +2,11 @@ import { loaded, me, toast } from "../store/state";
 import { ExpenseSheet } from "./ExpenseSheet";
 import { GroupScreen, Missing } from "./Group";
 import { Home, NewGroupSheet } from "./Home";
+import { desk, wide } from "./layout";
 import { anim, path, route, type Route, screenKey, stack } from "./router";
 import { ActivityScreen, AdminScreen, ConflictsScreen, InfoScreen, InstallScreen, JoinScreen, LoginScreen, MeScreen } from "./Screens";
 import { PaySheet, SettleScreen } from "./Settle";
+import { Side } from "./Side";
 import { UpdateBar } from "./update";
 
 function renderScreen(r: Route) {
@@ -36,11 +38,15 @@ function renderScreen(r: Route) {
 
 function renderSheet(r: Route) {
   if (r.s === "home" && r.sheet === "new") return <NewGroupSheet />;
+  if (r.s === "group" && r.sheet?.k === "pay") {
+    return <PaySheet key={`${r.sheet.from}-${r.sheet.to}`} gid={r.gid} from={r.sheet.from} to={r.sheet.to} parent={`/g/${r.gid}`} />;
+  }
   if (r.s === "group" && r.sheet) {
     return <ExpenseSheet key={r.sheet.k === "edit" ? r.sheet.eid : "add"} gid={r.gid} eid={r.sheet.k === "edit" ? r.sheet.eid : null} />;
   }
-  if (r.s === "settle" && r.pay) {
-    return <PaySheet key={`${r.pay.from}-${r.pay.to}`} gid={r.gid} from={r.pay.from} to={r.pay.to} />;
+  // On a desktop, settle up shows the payment form beside the suggestions instead.
+  if (r.s === "settle" && r.pay && !desk.value) {
+    return <PaySheet key={`${r.pay.from}-${r.pay.to}`} gid={r.gid} from={r.pay.from} to={r.pay.to} parent={`/g/${r.gid}/settle`} />;
   }
   return null;
 }
@@ -62,24 +68,28 @@ export function App() {
   return (
     <>
       <UpdateBar />
-      <div class="stack">
-        {stack.value.map((entry) => {
-          const isActive = entry.key === activeKey;
-          let cls = "layer";
-          if (isActive) {
-            cls += " active";
-            if (a && a.toKey === entry.key) cls += a.dir === "forward" ? " anim-in-right" : " anim-in-left";
-          } else if (a && a.fromKey === entry.key) {
-            cls += a.dir === "forward" ? " under anim-out-left" : " leaving anim-out-right";
-          } else {
-            cls += " under";
-          }
-          return (
-            <div key={entry.key} data-screen={entry.key} class={cls} inert={!isActive} aria-hidden={!isActive}>
-              {renderScreen(entry.route)}
-            </div>
-          );
-        })}
+      {/* display: contents on a phone; beside the sidebar from 768 px. */}
+      <div class="shell">
+        {wide.value && <Side />}
+        <div class="stack">
+          {stack.value.map((entry) => {
+            const isActive = entry.key === activeKey;
+            let cls = "layer";
+            if (isActive) {
+              cls += " active";
+              if (a && a.toKey === entry.key) cls += a.dir === "forward" ? " anim-in-right" : " anim-in-left";
+            } else if (a && a.fromKey === entry.key) {
+              cls += a.dir === "forward" ? " under anim-out-left" : " leaving anim-out-right";
+            } else {
+              cls += " under";
+            }
+            return (
+              <div key={entry.key} data-screen={entry.key} class={cls} inert={!isActive} aria-hidden={!isActive}>
+                {renderScreen(entry.route)}
+              </div>
+            );
+          })}
+        </div>
       </div>
       {renderSheet(r)}
       {toast.value && (

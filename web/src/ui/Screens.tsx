@@ -112,169 +112,174 @@ export function InfoScreen({ gid }: { gid: string }) {
             )}
           </div>
         </Band>
-        <Pane title={`people (${v.active.length})`}>
-          {v.active.map((m) => {
-            const b = v.bal[m.id] ?? 0;
-            const you = m.id === g.my_member_id;
-            return (
-              <div class="kv person" key={m.id}>
-                <span class={`ini${you ? " you" : ""}`} aria-hidden="true">
-                  {monogram(m.name)}
-                </span>
-                <span class="ell">
-                  {you ? `you (${m.name})` : m.name}
-                  {m.user_id === null && <span class="tagk dim-tag">not joined</span>}
-                </span>
-                <span class="r">
-                  {b === 0 ? <span class="dim">settled</span> : <Money v={b} cur={cur} sign />}
-                  {b === 0 && !you && (
-                    <Btn
-                      danger
-                      class={confirmRemove === m.id ? "" : "glyph"}
-                      armed={confirmRemove === m.id}
-                      label={`remove ${m.name}`}
-                      onClick={() => {
-                        if (confirmRemove !== m.id) return setConfirmRemove(m.id);
-                        setConfirmRemove(null);
-                        removeMember(gid, m.id);
-                      }}
-                    >
-                      {confirmRemove === m.id ? "remove?" : "×"}
-                    </Btn>
-                  )}
-                </span>
-              </div>
-            );
-          })}
-          <form onSubmit={add} class="add-row">
-            <label class="sr" for="addname">
-              add someone by name
-            </label>
-            <div style={{ flex: 1 }}>
-              <Field
-                id="addname"
-                value={newName}
-                maxLength={254}
-                placeholder="+ add someone"
-                enterKeyHint="done"
-                autocomplete="off"
-                autoCapitalize="off"
-                spellcheck={false}
-                onInput={(e) => setNewName((e.target as HTMLInputElement).value)}
-              />
-            </div>
-            <Btn type="submit">add</Btn>
-          </form>
-          {found.users.length > 0 && (
-            <ul class="on-app" aria-label="people on split">
-              {found.users.map(
-                (s) =>
-                  s.kind === "user" && (
-                    <li key={s.id}>
-                      <button type="button" class="person-pick" aria-label={`add ${s.name}, ${s.email}`} onClick={() => addNamed(s.name, s.id)}>
-                        <span class="ini" aria-hidden="true">
-                          {monogram(s.name)}
-                        </span>
-                        <span class="ell">
-                          <span class="nm">{s.name}</span>
-                          <span class="sub">{s.email}</span>
-                        </span>
-                        <span class="plus" aria-hidden="true">
-                          +
-                        </span>
-                      </button>
-                    </li>
-                  ),
-              )}
-            </ul>
-          )}
-          {found.names.length > 0 && (
-            <div class="suggest" role="group" aria-label="names from your other groups, not on split">
-              <span class="k">not on split</span>
-              {found.names.map((s) => (
-                <button type="button" class="pick" key={s.name} aria-label={`add ${s.name}`} onClick={() => addNamed(s.name)}>
-                  + {s.name}
-                </button>
-              ))}
-            </div>
-          )}
-          <div class="err" role="alert">
-            {err}
-          </div>
-        </Pane>
-        <Rule label="group settings" />
-        <nav class="menu" aria-label="group settings">
-          {rename === null ? (
-            <Btn class="mrow" onClick={() => setRename(g.name)}>
-              <span>rename</span>
-              <span class="v ell">{g.name}</span>
-              <span class="chev" aria-hidden="true">
-                &gt;
-              </span>
-            </Btn>
-          ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const n = rules.groupName(rename);
-                if (!n.ok) return setErr(`name: ${n.error}`);
-                updateGroup(gid, { name: n.value });
-                setRename(null);
-                setErr("");
-              }}
-              class="add-row mform"
-            >
+        {/* Desktop: two columns, the people boxed on the left and the settings on the right. */}
+        <div class="cols">
+          <Pane title={`people (${v.active.length})`}>
+            {v.active.map((m) => {
+              const b = v.bal[m.id] ?? 0;
+              const you = m.id === g.my_member_id;
+              return (
+                <div class="kv person" key={m.id}>
+                  <span class={`ini${you ? " you" : ""}`} aria-hidden="true">
+                    {monogram(m.name)}
+                  </span>
+                  <span class="ell">
+                    {you ? `you (${m.name})` : m.name}
+                    {m.user_id === null && <span class="tagk dim-tag">not joined</span>}
+                  </span>
+                  <span class="r">
+                    {b === 0 ? <span class="dim">settled</span> : <Money v={b} cur={cur} sign />}
+                    {b === 0 && !you && (
+                      <Btn
+                        danger
+                        class={confirmRemove === m.id ? "" : "glyph"}
+                        armed={confirmRemove === m.id}
+                        label={`remove ${m.name}`}
+                        onClick={() => {
+                          if (confirmRemove !== m.id) return setConfirmRemove(m.id);
+                          setConfirmRemove(null);
+                          removeMember(gid, m.id);
+                        }}
+                      >
+                        {confirmRemove === m.id ? "remove?" : "×"}
+                      </Btn>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+            <form onSubmit={add} class="add-row">
+              <label class="sr" for="addname">
+                add someone by name
+              </label>
               <div style={{ flex: 1 }}>
-                <Field value={rename} maxLength={60} aria-label="group name" autoFocus onInput={(e) => setRename((e.target as HTMLInputElement).value)} />
+                <Field
+                  id="addname"
+                  value={newName}
+                  maxLength={254}
+                  placeholder="+ add someone"
+                  enterKeyHint="done"
+                  autocomplete="off"
+                  autoCapitalize="off"
+                  spellcheck={false}
+                  onInput={(e) => setNewName((e.target as HTMLInputElement).value)}
+                />
               </div>
-              <Btn type="submit" primary>
-                save
-              </Btn>
-              <Btn class="glyph" label="cancel rename" onClick={() => setRename(null)}>
-                ×
-              </Btn>
+              <Btn type="submit">add</Btn>
             </form>
-          )}
-          <Btn class="mrow" href={`/g/${gid}/activity`}>
-            <span>history</span>
-            <span class="v" />
-            <span class="chev" aria-hidden="true">
-              &gt;
-            </span>
-          </Btn>
-          <Btn class="mrow" onClick={() => updateGroup(gid, { archived: g.archived_at === null })}>
-            <span>{g.archived_at === null ? "archive" : "unarchive"}</span>
-            <span class="v">{g.archived_at === null ? "hide from home" : "archived"}</span>
-            <span class="chev" />
-          </Btn>
-          <Btn
-            class="mrow neg-row"
-            armed={leave === "confirm"}
-            expanded={v.mine !== 0 ? leave === "blocked" : undefined}
-            onClick={() => {
-              if (v.mine !== 0) return setLeave(leave === "blocked" ? null : "blocked");
-              if (leave !== "confirm") return setLeave("confirm");
-              removeMember(gid, g.my_member_id);
-              navigate("/", { replace: true, back: true });
-            }}
-          >
-            <span>{leave === "confirm" ? `yes, leave ${g.name}` : "leave group"}</span>
-            <span class="v" />
-            <span class="chev" />
-          </Btn>
-          {leave === "blocked" && (
-            <div class="leave-why" role="status">
-              <span>
-                {v.mine < 0 ? "you owe " : "you're owed "}
-                <Money v={Math.abs(v.mine)} cur={cur} />
-                {` in ${g.name}. settle up before you leave.`}
-              </span>
-              <Btn primary href={`/g/${gid}/settle`}>
-                settle up
-              </Btn>
+            {found.users.length > 0 && (
+              <ul class="on-app" aria-label="people on split">
+                {found.users.map(
+                  (s) =>
+                    s.kind === "user" && (
+                      <li key={s.id}>
+                        <button type="button" class="person-pick" aria-label={`add ${s.name}, ${s.email}`} onClick={() => addNamed(s.name, s.id)}>
+                          <span class="ini" aria-hidden="true">
+                            {monogram(s.name)}
+                          </span>
+                          <span class="ell">
+                            <span class="nm">{s.name}</span>
+                            <span class="sub">{s.email}</span>
+                          </span>
+                          <span class="plus" aria-hidden="true">
+                            +
+                          </span>
+                        </button>
+                      </li>
+                    ),
+                )}
+              </ul>
+            )}
+            {found.names.length > 0 && (
+              <div class="suggest" role="group" aria-label="names from your other groups, not on split">
+                <span class="k">not on split</span>
+                {found.names.map((s) => (
+                  <button type="button" class="pick" key={s.name} aria-label={`add ${s.name}`} onClick={() => addNamed(s.name)}>
+                    + {s.name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div class="err" role="alert">
+              {err}
             </div>
-          )}
-        </nav>
+          </Pane>
+          <div class="cols-side">
+            <Rule label="group settings" />
+            <nav class="menu" aria-label="group settings">
+              {rename === null ? (
+                <Btn class="mrow" onClick={() => setRename(g.name)}>
+                  <span>rename</span>
+                  <span class="v ell">{g.name}</span>
+                  <span class="chev" aria-hidden="true">
+                    &gt;
+                  </span>
+                </Btn>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const n = rules.groupName(rename);
+                    if (!n.ok) return setErr(`name: ${n.error}`);
+                    updateGroup(gid, { name: n.value });
+                    setRename(null);
+                    setErr("");
+                  }}
+                  class="add-row mform"
+                >
+                  <div style={{ flex: 1 }}>
+                    <Field value={rename} maxLength={60} aria-label="group name" autoFocus onInput={(e) => setRename((e.target as HTMLInputElement).value)} />
+                  </div>
+                  <Btn type="submit" primary>
+                    save
+                  </Btn>
+                  <Btn class="glyph" label="cancel rename" onClick={() => setRename(null)}>
+                    ×
+                  </Btn>
+                </form>
+              )}
+              <Btn class="mrow" href={`/g/${gid}/activity`}>
+                <span>history</span>
+                <span class="v" />
+                <span class="chev" aria-hidden="true">
+                  &gt;
+                </span>
+              </Btn>
+              <Btn class="mrow" onClick={() => updateGroup(gid, { archived: g.archived_at === null })}>
+                <span>{g.archived_at === null ? "archive" : "unarchive"}</span>
+                <span class="v">{g.archived_at === null ? "hide from home" : "archived"}</span>
+                <span class="chev" />
+              </Btn>
+              <Btn
+                class="mrow neg-row"
+                armed={leave === "confirm"}
+                expanded={v.mine !== 0 ? leave === "blocked" : undefined}
+                onClick={() => {
+                  if (v.mine !== 0) return setLeave(leave === "blocked" ? null : "blocked");
+                  if (leave !== "confirm") return setLeave("confirm");
+                  removeMember(gid, g.my_member_id);
+                  navigate("/", { replace: true, back: true });
+                }}
+              >
+                <span>{leave === "confirm" ? `yes, leave ${g.name}` : "leave group"}</span>
+                <span class="v" />
+                <span class="chev" />
+              </Btn>
+              {leave === "blocked" && (
+                <div class="leave-why" role="status">
+                  <span>
+                    {v.mine < 0 ? "you owe " : "you're owed "}
+                    <Money v={Math.abs(v.mine)} cur={cur} />
+                    {` in ${g.name}. settle up before you leave.`}
+                  </span>
+                  <Btn primary href={`/g/${gid}/settle`}>
+                    settle up
+                  </Btn>
+                </div>
+              )}
+            </nav>
+          </div>
+        </div>
       </main>
     </div>
   );

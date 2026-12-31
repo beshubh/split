@@ -274,15 +274,32 @@ export function Sheet(p: {
     p.onClose?.();
     setTimeout(() => back(p.parent), 130);
   };
+  const ref = useRef<HTMLElement>(null);
+  // One listener for the sheet's life; it reads the latest close() and closing through refs.
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  const closingRef = useRef(closing);
+  closingRef.current = closing;
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === "Escape" && close();
+    const k = (e: KeyboardEvent) => {
+      if (closingRef.current) return;
+      if (e.key === "Escape") return closeRef.current();
+      // With a keyboard: ctrl or ⌘ + enter presses the sheet's main key, as if clicked.
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        const main = ref.current?.querySelector<HTMLButtonElement>(".sheet-foot .btn.primary");
+        if (main && !main.disabled) {
+          e.preventDefault();
+          main.click();
+        }
+      }
+    };
     addEventListener("keydown", k);
     return () => removeEventListener("keydown", k);
-  });
+  }, []);
   return (
     <>
       <div class={`scrim${closing ? " closing" : ""}`} onClick={close} aria-hidden="true" />
-      <section class={`sheet${closing ? " closing" : ""}`} role="dialog" aria-modal="true" aria-label={p.title}>
+      <section ref={ref} class={`sheet${closing ? " closing" : ""}`} role="dialog" aria-modal="true" aria-label={p.title}>
         <div class="sheet-head">
           <Rule label={p.title} />
           {p.group && (

@@ -99,6 +99,7 @@ Stable handles (prefer these over text and position):
   - add by name: `#addname` then `btn(page, "add")`.
 - **Settle:** suggestion rows `a.row` (e.g. `you → bo`), amount `#pay-amt`, `btn(page, "record payment")`.
 - **Status:** `.layer.active .status` (`ok`, `offline · N`, `N waiting`, `syncing`, `retrying`, `N conflicts`, `signed out`).
+- **Wider screens** (`desktop-layout` journey): from 768 px a sidebar `.side` (groups `.side .row.grp`, the open one `.on`; "+ new group" in `.side-foot`); from 1024 px the status is only `.side .status`; from 1200 px the group's third column `.aside`, the one-line ledger (`.ledger-head`, cells `.entry .pay`, `.entry .tot`), sheets as a right-hand drawer, and settle up's payment form inline (`.pay-inline`). The phone helpers `signIn` and `btn(page, "+ new group")` assume the phone layout.
 - **Routes:** `/`, `/g/<id>`, `/g/<id>/info`, `/g/<id>/settle`, `/g/<id>/activity`, `/g/<id>/e/<eid>`, `/join/<code>`, `/me`, `/admin`.
 
 ## Evidence

@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { APP_NAME } from "../../../shared/constants";
 import { currencyInfo, formatMoney, minorToDecimal, moneyToInput, parseMoney } from "../../../shared/money";
 import { settle } from "../store/actions";
-import { type GroupView, groupView, memberName, say } from "../store/state";
-import { Band, Btn, Empty, Field, Meter, Money, Rule, Sheet, Status } from "./components";
+import { formsOpen, type GroupView, groupView, memberName, say } from "../store/state";
+import { Band, Btn, Empty, Field, Meter, Money, Pane, Rule, Sheet, Status } from "./components";
 import { GroupPending, useGroup } from "./loading";
+import { desk, wide } from "./layout";
 import { groupHue } from "./look";
-import { link, navigate, scrollRef } from "./router";
+import { link, navigate, route, scrollRef } from "./router";
 
 function upiLink(p: { pa: string; pn: string; amount: number; note: string }): string {
   const q = [
@@ -19,46 +20,103 @@ function upiLink(p: { pa: string; pn: string; amount: number; note: string }): s
   return `upi://pay?${q}`;
 }
 
-export function SettleScreen({ gid }: { gid: string }) {
-  const { v, state } = useGroup(gid);
-  if (!v) return <GroupPending state={state} />;
-  const cur = v.group.currency;
+type Pair = { from: string; to: string };
+
+/**
+ * The fewest payments that square the group, yours first. Each opens the payment form: on settle up,
+ * or (`fromGroup`, beside the desktop ledger) as a sheet over the group. `sel` marks the one open.
+ */
+export function Suggested({ v, fromGroup, sel }: { v: GroupView; fromGroup?: boolean; sel?: Pair }) {
+  const gid = v.group.id;
+  const base = fromGroup ? `/g/${gid}/pay` : `/g/${gid}/settle`;
   const me = v.group.my_member_id;
-  const max = Math.max(1, ...Object.values(v.bal).map(Math.abs));
   const mineFirst = [...v.payments].sort((a, b) => Number(b.from === me || b.to === me) - Number(a.from === me || a.to === me));
   return (
-    <div class="screen">
-      <main class="scroll banded" ref={scrollRef}>
-        <Band hue={groupHue(gid)} path={`~/groups/${v.group.name}/`} title="settle up" backTo={`/g/${gid}`} right={<Status />} />
-        <Rule label="suggested" />
-        {mineFirst.length === 0 && <Empty art={"  \\o/"}>everyone is square.</Empty>}
-        {mineFirst.map((p) => (
-          <a key={`${p.from}-${p.to}`} class="row" href={`/g/${gid}/settle/${p.from}/${p.to}`} onClick={link}>
+    <>
+      <Rule label="suggested" />
+      {mineFirst.length === 0 && <Empty art={"  \\o/"}>everyone is square.</Empty>}
+      {mineFirst.map((p) => {
+        const on = sel?.from === p.from && sel.to === p.to;
+        return (
+          <a
+            key={`${p.from}-${p.to}`}
+            class={on ? "row on" : "row"}
+            href={`${base}/${p.from}/${p.to}`}
+            onClick={link}
+            aria-current={on ? "true" : undefined}
+          >
             <span class="mark" aria-hidden="true">
               {">"}
             </span>
             <span class={`ell${p.from === me || p.to === me ? " b" : ""}`}>
               {memberName(v, p.from)} → {memberName(v, p.to)}
             </span>
-            <Money v={p.amount} cur={cur} />
+            <Money v={p.amount} cur={v.group.currency} />
           </a>
+        );
+      })}
+      <p class="dim">fewest payments that square everyone. {wide.value ? "pick" : "tap"} one to settle the full amount.</p>
+    </>
+  );
+}
+
+/** Everyone's balance with a text bar, most owed first. */
+export function Balances({ v }: { v: GroupView }) {
+  const cur = v.group.currency;
+  const max = Math.max(1, ...Object.values(v.bal).map(Math.abs));
+  return (
+    <>
+      {v.active
+        .slice()
+        .sort((a, b) => (v.bal[b.id] ?? 0) - (v.bal[a.id] ?? 0))
+        .map((m) => (
+          <div class="kv" key={m.id}>
+            <span class="ell">
+              {memberName(v, m.id)} <Meter v={v.bal[m.id] ?? 0} max={max} width={8} />
+            </span>
+            {(v.bal[m.id] ?? 0) === 0 ? <span class="dim">settled</span> : <Money v={v.bal[m.id] ?? 0} cur={cur} sign />}
+          </div>
         ))}
-        <p class="dim">fewest payments that square everyone. tap one to settle the full amount.</p>
-        <Rule label="balances" />
-        {v.active
-          .slice()
-          .sort((a, b) => (v.bal[b.id] ?? 0) - (v.bal[a.id] ?? 0))
-          .map((m) => (
-            <div class="kv" key={m.id}>
-              <span class="ell">
-                {memberName(v, m.id)} <Meter v={v.bal[m.id] ?? 0} max={max} width={8} />
-              </span>
-              {(v.bal[m.id] ?? 0) === 0 ? <span class="dim">settled</span> : <Money v={v.bal[m.id] ?? 0} cur={cur} sign />}
-            </div>
-          ))}
-        <div style={{ margin: "8px 0" }}>
-          <Btn onClick={() => navigate(`/g/${gid}/settle/${me}/-`)}>record another payment</Btn>
-        </div>
+    </>
+  );
+}
+
+export function SettleScreen({ gid }: { gid: string }) {
+  const { v, state } = useGroup(gid);
+  if (!v) return <GroupPending state={state} />;
+  const me = v.group.my_member_id;
+  // The route, not this screen's stack entry: opening a payment changes the path, not the screen.
+  const r = route.value;
+  const pay = r.s === "settle" && r.gid === gid ? r.pay : undefined;
+  const left = (
+    <>
+      <Suggested v={v} sel={desk.value ? pay : undefined} />
+      <Rule label="balances" />
+      <Balances v={v} />
+      <div style={{ margin: "8px 0" }}>
+        <Btn onClick={() => navigate(`/g/${gid}/settle/${me}/-`)}>record another payment</Btn>
+      </div>
+    </>
+  );
+  return (
+    <div class="screen">
+      <main class="scroll banded" ref={scrollRef}>
+        <Band hue={groupHue(gid)} path={`~/groups/${v.group.name}/`} title="settle up" backTo={`/g/${gid}`} right={<Status />} />
+        {desk.value ? (
+          // Desktop: the payment form sits beside the suggestions instead of in a sheet.
+          <div class="cols">
+            <div>{left}</div>
+            {pay ? (
+              <PaySheet key={`${pay.from}-${pay.to}`} gid={gid} from={pay.from} to={pay.to} parent={`/g/${gid}/settle`} inline />
+            ) : (
+              <Pane title="record payment">
+                <p class="dim">pick a suggested payment, or record another one.</p>
+              </Pane>
+            )}
+          </div>
+        ) : (
+          left
+        )}
       </main>
     </div>
   );
@@ -81,7 +139,11 @@ function onlyOther(v: GroupView, id: string): string {
   return only && !rest.length ? only.id : "";
 }
 
-export function PaySheet({ gid, from, to }: { gid: string; from: string; to: string }) {
+/**
+ * Record a payment from `from` to `to` ("-": pick). A sheet that goes back to `parent` when closed;
+ * `inline` (desktop settle up): the same form in a pane on the screen, still counted as an open form.
+ */
+export function PaySheet({ gid, from, to, parent, inline }: { gid: string; from: string; to: string; parent: string; inline?: boolean }) {
   const v = groupView(gid).value;
   const initPayee = to === "-" ? (v ? onlyOther(v, from) : "") : to;
   const initFull = fullSettleAmount(v, from, initPayee);
@@ -92,6 +154,11 @@ export function PaySheet({ gid, from, to }: { gid: string; from: string; to: str
   const hadGroupRef = useRef(v !== null);
   const [asking, setAsking] = useState(false);
   const [err, setErr] = useState("");
+  useLayoutEffect(() => {
+    if (!inline) return;
+    formsOpen.value++;
+    return () => void formsOpen.value--;
+  }, [inline]);
 
   const full = fullSettleAmount(v, payer, payee);
 
@@ -132,152 +199,155 @@ export function PaySheet({ gid, from, to }: { gid: string; from: string; to: str
     navigate(`/g/${gid}`, { replace: true, back: true });
   };
 
-  return (
-    <Sheet
-      title="record payment"
-      parent={`/g/${gid}/settle`}
-      onClose={() => sessionStorage.removeItem(PENDING_KEY)}
-      foot={
-        asking ? undefined : (
-          <>
-            <span class="grow" />
-            <Btn primary onClick={record} disabled={!valid}>
-              record payment
-            </Btn>
-          </>
-        )
-      }
-    >
-      {asking ? (
-        <div>
-          <p class="b">did the upi payment go through?</p>
-          <p class="dim">
-            {memberName(v, payer)} → {memberName(v, payee)} <Money v={minor ?? 0} cur={cur} />
-          </p>
-          <div class="actions">
-            <Btn primary onClick={record}>
-              yes, record it
-            </Btn>
-            <Btn
-              quiet
+  const foot = asking ? undefined : (
+    <>
+      <span class="grow" />
+      <Btn primary onClick={record} disabled={!valid}>
+        record payment
+      </Btn>
+    </>
+  );
+  const body = asking ? (
+    <div>
+      <p class="b">did the upi payment go through?</p>
+      <p class="dim">
+        {memberName(v, payer)} → {memberName(v, payee)} <Money v={minor ?? 0} cur={cur} />
+      </p>
+      <div class="actions">
+        <Btn primary onClick={record}>
+          yes, record it
+        </Btn>
+        <Btn
+          quiet
+          onClick={() => {
+            sessionStorage.removeItem(PENDING_KEY);
+            setAsking(false);
+          }}
+        >
+          no
+        </Btn>
+      </div>
+    </div>
+  ) : (
+    <>
+      <label class="f" id="who-l">
+        who paid
+      </label>
+      <div class="chips" role="radiogroup" aria-labelledby="who-l">
+        {v.active.map((m) => (
+          <button
+            type="button"
+            key={m.id}
+            role="radio"
+            aria-checked={payer === m.id}
+            class={`pick${payer === m.id ? " on" : ""}`}
+            onClick={() => {
+              const nextPayee = m.id === payee ? "" : payee;
+              setPayer(m.id);
+              if (nextPayee !== payee) setPayee(nextPayee);
+              dirtyRef.current = false;
+              const nextFull = fullSettleAmount(v, m.id, nextPayee);
+              setAmount(nextFull ? moneyToInput(nextFull, cur) : "");
+            }}
+          >
+            {memberName(v, m.id)}
+          </button>
+        ))}
+      </div>
+      <label class="f" id="to-l">
+        paid to
+      </label>
+      <div class="chips" role="radiogroup" aria-labelledby="to-l">
+        {v.active
+          .filter((m) => m.id !== payer)
+          .map((m) => (
+            <button
+              type="button"
+              key={m.id}
+              role="radio"
+              aria-checked={payee === m.id}
+              class={`pick${payee === m.id ? " on" : ""}`}
               onClick={() => {
-                sessionStorage.removeItem(PENDING_KEY);
-                setAsking(false);
+                setPayee(m.id);
+                dirtyRef.current = false;
+                const nextFull = fullSettleAmount(v, payer, m.id);
+                setAmount(nextFull ? moneyToInput(nextFull, cur) : "");
               }}
             >
-              no
-            </Btn>
-          </div>
-        </div>
-      ) : (
-        <>
-          <label class="f" id="who-l">
-            who paid
-          </label>
-          <div class="chips" role="radiogroup" aria-labelledby="who-l">
-            {v.active.map((m) => (
-              <button
-                type="button"
-                key={m.id}
-                role="radio"
-                aria-checked={payer === m.id}
-                class={`pick${payer === m.id ? " on" : ""}`}
-                onClick={() => {
-                  const nextPayee = m.id === payee ? "" : payee;
-                  setPayer(m.id);
-                  if (nextPayee !== payee) setPayee(nextPayee);
-                  dirtyRef.current = false;
-                  const nextFull = fullSettleAmount(v, m.id, nextPayee);
-                  setAmount(nextFull ? moneyToInput(nextFull, cur) : "");
-                }}
-              >
-                {memberName(v, m.id)}
-              </button>
-            ))}
-          </div>
-          <label class="f" id="to-l">
-            paid to
-          </label>
-          <div class="chips" role="radiogroup" aria-labelledby="to-l">
-            {v.active
-              .filter((m) => m.id !== payer)
-              .map((m) => (
-                <button
-                  type="button"
-                  key={m.id}
-                  role="radio"
-                  aria-checked={payee === m.id}
-                  class={`pick${payee === m.id ? " on" : ""}`}
-                  onClick={() => {
-                    setPayee(m.id);
-                    dirtyRef.current = false;
-                    const nextFull = fullSettleAmount(v, payer, m.id);
-                    setAmount(nextFull ? moneyToInput(nextFull, cur) : "");
-                  }}
-                >
-                  {memberName(v, m.id)}
-                </button>
-              ))}
-          </div>
-          <label class="f" for="pay-amt">
-            amount
-          </label>
-          <Field
-            id="pay-amt"
-            big
-            pre={currencyInfo(cur).symbol.trim()}
-            inputMode="decimal"
-            value={amount}
-            onInput={(e) => {
-              dirtyRef.current = true;
-              setAmount((e.target as HTMLInputElement).value);
+              {memberName(v, m.id)}
+            </button>
+          ))}
+      </div>
+      <label class="f" for="pay-amt">
+        amount
+      </label>
+      <Field
+        id="pay-amt"
+        big
+        pre={currencyInfo(cur).symbol.trim()}
+        inputMode="decimal"
+        value={amount}
+        onInput={(e) => {
+          dirtyRef.current = true;
+          setAmount((e.target as HTMLInputElement).value);
+        }}
+      />
+      {full > 0 && (
+        <div class="chips" style={{ marginTop: "8px" }}>
+          <button
+            type="button"
+            class={`pick${minor === full ? " on" : ""}`}
+            onClick={() => {
+              dirtyRef.current = false;
+              setAmount(moneyToInput(full, cur));
+              setErr("");
             }}
-          />
-          {full > 0 && (
-            <div class="chips" style={{ marginTop: "8px" }}>
-              <button
-                type="button"
-                class={`pick${minor === full ? " on" : ""}`}
-                onClick={() => {
-                  dirtyRef.current = false;
-                  setAmount(moneyToInput(full, cur));
-                  setErr("");
-                }}
-              >
-                full {formatMoney(full, cur)}
-              </button>
-            </div>
-          )}
-          <div class="err" role="alert">
-            {err}
-          </div>
-          {upi && valid && (
-            <div class="actions">
-              <Btn
-                href={upiLink({ pa: upi, pn: payeeMember!.name, amount: minor, note: `${v.group.name} via ${APP_NAME}` })}
-                external
-                primary
-                onClick={() => sessionStorage.setItem(PENDING_KEY, JSON.stringify({ gid, payer, payee, minor }))}
-              >
-                pay via upi
-              </Btn>
-              <Btn
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(upi);
-                    say(`copied ${upi}`);
-                  } catch {
-                    say(upi, 6000);
-                  }
-                }}
-              >
-                copy upi id
-              </Btn>
-            </div>
-          )}
-          {cur === "INR" && payer === me && payeeMember && !payeeMember.upi_id && <p class="dim">{payeeMember.name} hasn't added a upi id.</p>}
-        </>
+          >
+            full {formatMoney(full, cur)}
+          </button>
+        </div>
       )}
+      <div class="err" role="alert">
+        {err}
+      </div>
+      {upi && valid && (
+        <div class="actions">
+          <Btn
+            href={upiLink({ pa: upi, pn: payeeMember!.name, amount: minor, note: `${v.group.name} via ${APP_NAME}` })}
+            external
+            primary
+            onClick={() => sessionStorage.setItem(PENDING_KEY, JSON.stringify({ gid, payer, payee, minor }))}
+          >
+            pay via upi
+          </Btn>
+          <Btn
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(upi);
+                say(`copied ${upi}`);
+              } catch {
+                say(upi, 6000);
+              }
+            }}
+          >
+            copy upi id
+          </Btn>
+        </div>
+      )}
+      {cur === "INR" && payer === me && payeeMember && !payeeMember.upi_id && <p class="dim">{payeeMember.name} hasn't added a upi id.</p>}
+    </>
+  );
+  if (inline) {
+    return (
+      <Pane title="record payment" class="pay-inline">
+        {body}
+        {foot && <div class="pay-foot">{foot}</div>}
+      </Pane>
+    );
+  }
+  return (
+    <Sheet title="record payment" parent={parent} onClose={() => sessionStorage.removeItem(PENDING_KEY)} foot={foot}>
+      {body}
     </Sheet>
   );
 }

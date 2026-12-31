@@ -11,7 +11,8 @@ import { dayLabel } from "./format";
 import { groupHue, monogram, names } from "./look";
 import { canPrompt, installHint, promptInstall } from "./install";
 import { holdKeyboard } from "./keyboard";
-import { link, navigate, scrollRef } from "./router";
+import { wide } from "./layout";
+import { link, linkInstant, navigate, scrollRef } from "./router";
 
 const lastTouched = (gid: string, fallback: number) => {
   let t = fallback;
@@ -19,7 +20,15 @@ const lastTouched = (gid: string, fallback: number) => {
   return t;
 };
 
-function GroupRow({ gid }: { gid: string }) {
+/** Groups that aren't archived, the most recently touched first. */
+export function liveGroups() {
+  return Object.values(groups.value)
+    .filter((g) => g.archived_at === null)
+    .sort((a, b) => lastTouched(b.id, b.created_at) - lastTouched(a.id, a.created_at));
+}
+
+/** `active`: marked as the group showing. `instant`: opens it without the slide (the sidebar). */
+export function GroupRow({ gid, active, instant }: { gid: string; active?: boolean; instant?: boolean }) {
   const v = groupView(gid).value;
   if (!v) return null;
   const g = v.group;
@@ -32,7 +41,13 @@ function GroupRow({ gid }: { gid: string }) {
       : "just you so far";
   const settled = v.mine === 0;
   return (
-    <a class={`row grp${settled ? " done" : ""}`} href={`/g/${gid}`} onClick={link} style={{ "--g": groupHue(gid) }}>
+    <a
+      class={`row grp${settled ? " done" : ""}${active ? " on" : ""}`}
+      href={`/g/${gid}`}
+      onClick={instant ? linkInstant : link}
+      style={{ "--g": groupHue(gid) }}
+      aria-current={active ? "page" : undefined}
+    >
       <span class="blk" aria-hidden="true">
         {monogram(g.name)}
       </span>
@@ -55,7 +70,7 @@ function GroupRow({ gid }: { gid: string }) {
 }
 
 /** Where you stand overall in one currency, and the biggest exception to it. */
-function Overall({ cur, total, many }: { cur: string; total: number; many: boolean }) {
+export function Overall({ cur, total, many }: { cur: string; total: number; many: boolean }) {
   let owedIn = 0;
   let oweIn = 0;
   let against: { name: string; v: number } | null = null;
@@ -94,34 +109,40 @@ function Overall({ cur, total, many }: { cur: string; total: number; many: boole
 
 export function Home() {
   const [showArchived, setShowArchived] = useState(false);
-  const all = Object.values(groups.value);
-  const live = all.filter((g) => g.archived_at === null).sort((a, b) => lastTouched(b.id, b.created_at) - lastTouched(a.id, a.created_at));
-  const archived = all.filter((g) => g.archived_at !== null);
+  const live = liveGroups();
+  const archived = Object.values(groups.value).filter((g) => g.archived_at !== null);
   const t = totals.value;
   const hint = installHint.value;
   return (
-    <div class="screen">
-      <Top
-        title={APP_NAME}
-        logo
-        right={
-          <>
-            <Status />
-            {me.value?.is_admin && <Btn href="/admin">admin</Btn>}
-            <Btn href="/me" label="profile and upi">
-              me
-            </Btn>
-          </>
-        }
-      />
+    <div class="screen home">
+      {wide.value ? (
+        // The sidebar already has the logo, the status and the account key.
+        <Top title="home" right={me.value?.is_admin && <Btn href="/admin">admin</Btn>} />
+      ) : (
+        <Top
+          title={APP_NAME}
+          logo
+          right={
+            <>
+              <Status />
+              {me.value?.is_admin && <Btn href="/admin">admin</Btn>}
+              <Btn href="/me" label="profile and upi">
+                me
+              </Btn>
+            </>
+          }
+        />
+      )}
       <main class="scroll" ref={scrollRef}>
         {Object.entries(t).map(([cur, v]) => (
           <Overall key={cur} cur={cur} total={v} many={Object.keys(t).length > 1} />
         ))}
         {live.length > 0 && <Rule label="your groups" />}
-        {live.map((g) => (
-          <GroupRow key={g.id} gid={g.id} />
-        ))}
+        <div class="grps">
+          {live.map((g) => (
+            <GroupRow key={g.id} gid={g.id} />
+          ))}
+        </div>
         {live.length === 0 &&
           (everSynced.value ? (
             <Empty art={"  ┌─────────┐\n  │ ₹  0.00 │\n  └─────────┘"}>
@@ -135,7 +156,13 @@ export function Home() {
             <button type="button" class="pick" aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>
               {showArchived ? "▾" : "▸"} archived ({archived.length})
             </button>
-            {showArchived && archived.map((g) => <GroupRow key={g.id} gid={g.id} />)}
+            {showArchived && (
+              <div class="grps">
+                {archived.map((g) => (
+                  <GroupRow key={g.id} gid={g.id} />
+                ))}
+              </div>
+            )}
           </>
         )}
         {hint && (
@@ -151,22 +178,34 @@ export function Home() {
           </p>
         )}
       </main>
-      <nav class="bar-bottom" aria-label="actions">
-        <Btn quiet href="/join">
-          join
-        </Btn>
-        <Btn
-          primary
-          class="end"
-          onClick={() => {
-            holdKeyboard();
-            navigate("/new");
-          }}
-        >
-          + new group
-        </Btn>
-      </nav>
+      {/* On wider screens the sidebar has these. */}
+      {!wide.value && (
+        <nav class="bar-bottom" aria-label="actions">
+          <HomeActions />
+        </nav>
+      )}
     </div>
+  );
+}
+
+/** "join" and "+ new group": the home screen's bar on a phone, the sidebar's foot on wider screens. */
+export function HomeActions() {
+  return (
+    <>
+      <Btn quiet href="/join">
+        join
+      </Btn>
+      <Btn
+        primary
+        class="end"
+        onClick={() => {
+          holdKeyboard();
+          navigate("/new");
+        }}
+      >
+        + new group
+      </Btn>
+    </>
   );
 }
 

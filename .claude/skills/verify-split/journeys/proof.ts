@@ -28,5 +28,11 @@ export async function idle(page: Page) {
     const path = "/web/src/store/commit.ts";
     return import(path).then((m: { settled: () => Promise<void> }) => m.settled());
   });
-  await page.locator(".layer.active .status").filter({ hasText: /ok/ }).waitFor({ timeout: 25_000 });
+  // On a phone (and the tablet rail) the screen shows the status; from 1024 px only the sidebar does.
+  await page
+    .locator(".layer.active .status, .side .status")
+    .filter({ visible: true })
+    .filter({ hasText: /ok/ })
+    .first()
+    .waitFor({ timeout: 25_000 });
 }

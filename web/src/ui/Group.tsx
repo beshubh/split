@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatMoney } from "../../../shared/money";
-import { type GroupView, type LocalExpense, memberName } from "../store/state";
-import { Band, Btn, Empty, Money, Rule, Status, Top } from "./components";
+import { formsOpen, type GroupView, type LocalExpense, memberName } from "../store/state";
+import { Band, Btn, Empty, Money, Pane, Rule, Status, Top } from "./components";
 import { dayLabel } from "./format";
 import { holdKeyboard } from "./keyboard";
+import { desk, wide } from "./layout";
 import { groupHue, names } from "./look";
 import { GroupPending, useGroup } from "./loading";
-import { link, navigate, scrollRef } from "./router";
+import { link, navigate, route, scrollRef } from "./router";
+import { Balances, Suggested } from "./Settle";
 
 type Item = { k: "day"; key: string; label: string } | { k: "e"; key: string; e: LocalExpense };
 
+// Keep in step with --day and --row in styles.css: the virtual ledger places rows by these.
 const DAY_H = 36;
 const ROW_H = 60;
+/** Desktop: one line per entry, in columns. */
+const ROW_H_DESK = 44;
 const VIRTUAL_OVER = 100;
 
 function items(entries: LocalExpense[]): Item[] {
@@ -36,6 +41,17 @@ function payerText(v: GroupView, e: LocalExpense): string {
   return `${payers.length} people paid ${amount}`;
 }
 
+/** The desktop ledger's "paid by" and "total" columns: payerText, split in two. */
+function payerName(v: GroupView, e: LocalExpense): string {
+  const payers = e.shares.filter((s) => s.paid > 0);
+  return payers.length === 1 ? memberName(v, payers[0]!.member_id) : `${payers.length} people`;
+}
+
+function totalText(v: GroupView, e: LocalExpense): string {
+  const converted = formatMoney(e.amount, v.group.currency);
+  return e.orig_currency && e.orig_amount ? `${formatMoney(e.orig_amount, e.orig_currency)} (${converted})` : converted;
+}
+
 function Entry({ v, e }: { v: GroupView; e: LocalExpense }) {
   const cur = v.group.currency;
   const mine = e.shares.find((s) => s.member_id === v.group.my_member_id);
@@ -45,12 +61,15 @@ function Entry({ v, e }: { v: GroupView; e: LocalExpense }) {
   const from = settle ? e.shares.find((s) => s.paid > 0)?.member_id : undefined;
   const to = settle ? e.shares.find((s) => s.owed > 0)?.member_id : undefined;
   const title = settle ? `${memberName(v, from ?? "")} → ${memberName(v, to ?? "")}` : e.description;
+  const cols = desk.value;
   return (
     <a class={cls} href={`/g/${v.group.id}/e/${e.id}`} onClick={link}>
       <span class="tag">[{settle ? "paid" : e.category}]</span>
       <span class="ell t">{title}</span>
       <span class="lbl">{settle ? "" : effect === null ? "not involved" : effect === 0 ? "even" : effect > 0 ? "you lent" : "you owe"}</span>
       <span class={e.orig_currency ? "who" : "who ell"}>{settle ? `settlement, ${formatMoney(e.amount, cur)}` : payerText(v, e)}</span>
+      {cols && <span class="pay ell">{settle ? memberName(v, from ?? "") : payerName(v, e)}</span>}
+      {cols && <span class="tot num ell">{settle ? "settlement" : totalText(v, e)}</span>}
       {settle ? (
         <Money v={e.amount} cur={cur} class="mine" />
       ) : effect === null || effect === 0 ? (
@@ -71,16 +90,18 @@ function DayRule({ label }: { label: string }) {
 /** Renders every row, or only the visible window once there are more than 100. */
 function Ledger({ v, scroller }: { v: GroupView; scroller: HTMLElement | null }) {
   const list = useMemo(() => items(v.entries), [v.entries]);
+  const cols = desk.value;
   const offsets = useMemo(() => {
+    const row = cols ? ROW_H_DESK : ROW_H;
     const o: number[] = [];
     let y = 0;
     for (const it of list) {
       o.push(y);
-      y += it.k === "day" ? DAY_H : ROW_H;
+      y += it.k === "day" ? DAY_H : row;
     }
     o.push(y);
     return o;
-  }, [list]);
+  }, [list, cols]);
   const ref = useRef<HTMLDivElement>(null);
   const [win, setWin] = useState<[number, number]>([0, 40]);
   const virtual = list.length > VIRTUAL_OVER;
@@ -118,23 +139,77 @@ function Ledger({ v, scroller }: { v: GroupView; scroller: HTMLElement | null })
     };
   }, [virtual, scroller, list, offsets]);
 
+  const head = cols && (
+    <div class="ledger-head" aria-hidden="true">
+      <span />
+      <span>description</span>
+      <span>paid by</span>
+      <span>total</span>
+      <span>you</span>
+    </div>
+  );
   if (!virtual) {
     return (
       <div class="ledger">
+        {head}
         {list.map((it) => (it.k === "day" ? <DayRule key={it.key} label={it.label} /> : <Entry key={it.key} v={v} e={it.e} />))}
       </div>
     );
   }
   const [a, b] = win;
   return (
-    <div class="ledger virtual" ref={ref} style={{ height: `${offsets[list.length]}px` }} role="list" aria-label="expenses">
-      {list.slice(a, b).map((it, i) => (
-        <div key={it.key} style={{ transform: `translateY(${offsets[a + i]}px)` }} role="listitem">
-          {it.k === "day" ? <DayRule label={it.label} /> : <Entry v={v} e={it.e} />}
-        </div>
-      ))}
-    </div>
+    <>
+      {head}
+      <div class="ledger virtual" ref={ref} style={{ height: `${offsets[list.length]}px` }} role="list" aria-label="expenses">
+        {list.slice(a, b).map((it, i) => (
+          <div key={it.key} style={{ transform: `translateY(${offsets[a + i]}px)` }} role="listitem">
+            {it.k === "day" ? <DayRule label={it.label} /> : <Entry v={v} e={it.e} />}
+          </div>
+        ))}
+      </div>
+    </>
   );
+}
+
+/**
+ * Desktop: the third column of a group, balances and the suggested payments. A suggestion opens
+ * its payment sheet over this screen. (Who's in the group and the invite stay in the band.)
+ */
+function Aside({ v, sel }: { v: GroupView; sel?: { from: string; to: string } }) {
+  return (
+    <aside class="aside" aria-label="balances">
+      <Pane title="balances">
+        <Balances v={v} />
+      </Pane>
+      <Suggested v={v} fromGroup sel={sel} />
+    </aside>
+  );
+}
+
+/** The payment whose sheet is open over this group, if any. */
+function payOpen(gid: string) {
+  const r = route.value;
+  return r.s === "group" && r.gid === gid && r.sheet?.k === "pay" ? { from: r.sheet.from, to: r.sheet.to } : undefined;
+}
+
+/** Tablet and up, with a keyboard: n adds an expense, s opens settle up. Only on the screen showing. */
+function useGroupKeys(gid: string) {
+  const on = wide.value;
+  useEffect(() => {
+    if (!on) return;
+    const k = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || formsOpen.value) return;
+      if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable]")) return;
+      const r = route.value;
+      if (r.s !== "group" || r.gid !== gid || r.sheet) return;
+      if (e.key === "n") navigate(`/g/${gid}/add`);
+      else if (e.key === "s") navigate(`/g/${gid}/settle`);
+      else return;
+      e.preventDefault();
+    };
+    addEventListener("keydown", k);
+    return () => removeEventListener("keydown", k);
+  }, [gid, on]);
 }
 
 /** "asha and bo owe you", "you owe asha", "you're settled up". */
@@ -157,10 +232,11 @@ export function GroupScreen({ gid }: { gid: string }) {
     scrollRef(el);
     setScroller(el);
   }, []);
+  useGroupKeys(gid);
   if (!v) return <GroupPending state={state} />;
   const settled = v.mine === 0;
   return (
-    <div class="screen">
+    <div class={desk.value ? "screen with-aside" : "screen"}>
       <main class="scroll banded" ref={onScroller}>
         <Band
           hue={groupHue(gid)}
@@ -210,8 +286,14 @@ export function GroupScreen({ gid }: { gid: string }) {
           }}
         >
           + add expense
+          {wide.value && (
+            <kbd class="hint" aria-hidden="true">
+              n
+            </kbd>
+          )}
         </Btn>
       </nav>
+      {desk.value && <Aside v={v} sel={payOpen(gid)} />}
     </div>
   );
 }

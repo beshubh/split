@@ -15,7 +15,7 @@ export type Route =
   | { s: "install" }
   | { s: "conflicts" }
   | { s: "join"; code?: string }
-  | { s: "group"; gid: string; sheet?: { k: "add" } | { k: "edit"; eid: string } }
+  | { s: "group"; gid: string; sheet?: { k: "add" } | { k: "edit"; eid: string } | { k: "pay"; from: string; to: string } }
   | { s: "settle"; gid: string; pay?: { from: string; to: string } }
   | { s: "info"; gid: string }
   | { s: "activity"; gid: string }
@@ -53,6 +53,8 @@ function parse(path: string): Route {
     if (!c) return { s: "group", gid: b };
     if (c === "add" && !d) return { s: "group", gid: b, sheet: { k: "add" } };
     if (c === "e" && d) return { s: "group", gid: b, sheet: { k: "edit", eid: d } };
+    // Desktop: a payment picked beside the ledger, so its sheet opens over the ledger, not settle up.
+    if (c === "pay" && d && e) return { s: "group", gid: b, sheet: { k: "pay", from: d, to: e } };
     if (c === "settle") return d && e ? { s: "settle", gid: b, pay: { from: d, to: e } } : { s: "settle", gid: b };
     if (c === "info") return { s: "info", gid: b };
     if (c === "activity") return { s: "activity", gid: b };
@@ -201,11 +203,12 @@ function go(next: string, dir: "forward" | "back", opts: { replace?: boolean; in
   if (!instant) animTimer = setTimeout(finishAnim, ANIM_MS);
 }
 
-export function navigate(to: string, opts: { replace?: boolean; back?: boolean } = {}) {
+/** `instant`: no slide, for moving sideways (the sidebar's groups) rather than deeper. */
+export function navigate(to: string, opts: { replace?: boolean; back?: boolean; instant?: boolean } = {}) {
   if (to === path.value) return;
   if (opts.replace) history.replaceState({ depth }, "", to);
   else history.pushState({ depth: ++depth }, "", to);
-  go(to, opts.back ? "back" : "forward", { replace: opts.replace });
+  go(to, opts.back ? "back" : "forward", { replace: opts.replace, instant: opts.instant });
 }
 
 export function back(fallback: string) {
@@ -238,14 +241,17 @@ addEventListener("popstate", (e) => {
   go(next, dir, { instant: edgeSwipe });
 });
 
-export function link(e: MouseEvent) {
+export function link(e: MouseEvent, opts: { instant?: boolean } = {}) {
   const a = e.currentTarget as HTMLAnchorElement;
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const href = a.getAttribute("href");
   if (!href || !href.startsWith("/") || href.startsWith("/api/")) return;
   e.preventDefault();
-  navigate(href);
+  navigate(href, opts);
 }
+
+/** link() without the slide. */
+export const linkInstant = (e: MouseEvent) => link(e, { instant: true });
 
 const scrolls = new Map<string, number>();
 const scrollers = new Map<string, HTMLElement>();
