@@ -1,8 +1,3 @@
-/**
- * Pulling changes from the server into IndexedDB and the signals.
- * Runs on open, when the app becomes visible, when the network returns, after the outbox
- * drains, and every 20 s while a group is on screen. (iOS has no Background Sync.)
- */
 import type { Activity, SyncResponse } from "../../../shared/api";
 import { api } from "./api";
 import { getMeta, rw, wipe } from "./idb";
@@ -61,13 +56,8 @@ async function pullAll() {
   void refreshFx();
 }
 
-/**
- * Folds one sync page into local state; local edits that haven't reached the server win for now.
- * Returns false if the device was reset (another account) and the pull must start over.
- */
 async function absorb(res: SyncResponse): Promise<boolean> {
   if (me.value && res.me.id !== me.value.id) {
-    // A different account signed in on this device: start clean, in place.
     await resetDevice(res.me);
     return false;
   }
@@ -85,7 +75,6 @@ async function absorb(res: SyncResponse): Promise<boolean> {
   for (const d of res.groups) cursors[d.group.id] = d.cursor;
   for (const id of res.gone) delete cursors[id];
   await meta.put(cursors, "cursors");
-  // An unsent profile change wins until the server confirms it.
   const keepMe = isPending("me");
   if (!keepMe) await meta.put(res.me, "me");
   await tx.done;
@@ -94,11 +83,8 @@ async function absorb(res: SyncResponse): Promise<boolean> {
   return true;
 }
 
-// ---------- triggers ----------
-
 export function startSync(isGroupVisible: () => boolean) {
   onDrained(() => void syncNow());
-  // Send first; the outbox calls syncNow when it drains, so a pull never races unsent changes.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") kick();
   });
@@ -107,11 +93,8 @@ export function startSync(isGroupVisible: () => boolean) {
   setInterval(() => {
     if (document.visibilityState === "visible" && isGroupVisible() && outboxCount.value === 0) void syncNow();
   }, 20_000);
-  // Sends anything queued from last time; when it drains, sync runs.
   kick();
 }
-
-// ---------- activity, cached so the screen never waits ----------
 
 export async function cachedActivity(gid: string, before: number | null, onCached: (a: Activity[]) => void) {
   if (before === null) {
@@ -128,10 +111,6 @@ export async function cachedActivity(gid: string, before: number | null, onCache
   return r.data;
 }
 
-// ---------- conflicts and sign-out ----------
-
-/** Ends the session and deletes everything on this device. The UI warns first if the outbox isn't empty. */
-/** `next`: where to go after signing in again (e.g. back to an invite, as another account). */
 export async function signOut(next?: string) {
   await api("POST", "/auth/logout");
   await wipe();

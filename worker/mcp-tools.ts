@@ -1,9 +1,3 @@
-/**
- * The MCP server's tools and prompts. Every tool acts as the signed-in user, through the same
- * rules (shared/rules.ts) and writes (worker/db.ts) as the app's API: an expense added here syncs to
- * phones like any other, and opens in the app's expense sheet exactly as it was entered.
- * Balances and summaries are summed by SQLite; nothing loads a whole expense table.
- */
 import { describeActivity } from "../shared/activity";
 import type { Expense, ExpenseKind, ExpenseWrite, Group, Me } from "../shared/api";
 import { ACTIVITY_PAGE, CATEGORIES, LIMITS, SPLIT_MODES, type SplitMode } from "../shared/constants";
@@ -40,8 +34,6 @@ export class ToolError extends Error {
 }
 
 type Json = Record<string, unknown>;
-
-// ---------- arguments ----------
 
 /** Reads tool arguments, each check failing with a message that says what to send instead. */
 class Args {
@@ -137,8 +129,6 @@ class Args {
     return v;
   }
 }
-
-// ---------- shaping results ----------
 
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 
@@ -274,8 +264,6 @@ async function balancesFor(ctx: ToolCtx, g: Group, ids: Iterable<string>) {
   };
 }
 
-// ---------- access ----------
-
 const NO_GROUP = "no such group: it doesn't exist or you're not in it. list_groups shows yours";
 const NO_EXPENSE = "no such expense: it doesn't exist or you're not in its group";
 
@@ -291,8 +279,6 @@ function checkMember(id: string, allowed: ReadonlySet<string>, names: Names, wha
   const list = [...allowed].map((m) => `${nameIn(names, m)} (${m})`).join(", ");
   throw new ToolError(`${what} ${id} isn't someone who can be on this. members: ${list}`);
 }
-
-// ---------- building an expense, the way the app's expense sheet does ----------
 
 type FxChoice = { kind: "auto" } | { kind: "rate"; rate: number } | { kind: "total"; text: string };
 
@@ -425,8 +411,6 @@ function conflict(e: Expense, names: Names, cur: string, me: string, base: numbe
     version: e.version,
   });
 }
-
-// ---------- the tools ----------
 
 interface Tool {
   name: string;
@@ -1112,7 +1096,6 @@ async function addPerson(ctx: ToolCtx, groupId: string, byMemberId: string, p: P
     ctx.now,
   );
   if (!held) {
-    // Refused: someone added them at the same moment (they're in either way), or the group is full.
     const now = await db.memberByUser(ctx.env.DB, p.userId, groupId);
     if (!now || now.removed_at !== null) throw new ToolError(full);
     held = { id: now.id, changed: false };
@@ -1120,8 +1103,6 @@ async function addPerson(ctx: ToolCtx, groupId: string, byMemberId: string, p: P
   const m = await db.memberById(ctx.env.DB, held.id, groupId);
   return { member: { member_id: held.id, name: m?.name ?? p.name, on_app: true, user_id: p.userId }, added: held.changed, ...(held.changed ? {} : { note: "they were already in the group" }) };
 }
-
-// ---------- the protocol's view of them ----------
 
 export const toolList = () =>
   TOOLS.map((t) => ({
@@ -1137,8 +1118,6 @@ export const findTool = (name: string) => TOOLS.find((t) => t.name === name);
 export async function runTool(ctx: ToolCtx, tool: Tool, args: Json): Promise<Json> {
   return tool.run(ctx, new Args(args, Object.keys(tool.inputSchema.properties)));
 }
-
-// ---------- prompts ----------
 
 export const PROMPTS = [
   {

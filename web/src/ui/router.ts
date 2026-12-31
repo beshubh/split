@@ -27,11 +27,9 @@ type NavAnim = {
   dir: "forward" | "back";
   fromKey: string;
   toKey: string;
-  /** Screens to unmount once the exit slide completes (or immediately if interrupted). */
   dropKeys: string[];
 };
 
-/** A malformed escape in a pasted URL (/join/%E0%A4) must not throw. */
 function safeDecode(v: string): string {
   try {
     return decodeURIComponent(v);
@@ -153,7 +151,6 @@ function go(next: string, dir: "forward" | "back", opts: { replace?: boolean; in
   const nextRoute = parse(next);
   const nextKey = screenKey(nextRoute);
 
-  // Same screen (opening/closing a sheet or changing query): keep stack & scroll untouched.
   if (nextKey === prevKey) {
     batch(() => {
       path.value = next;
@@ -162,7 +159,6 @@ function go(next: string, dir: "forward" | "back", opts: { replace?: boolean; in
     return;
   }
 
-  // Finalize any in-flight exit animation before mutating the stack.
   finishAnim();
   saveScroll(prevKey);
 
@@ -177,19 +173,15 @@ function go(next: string, dir: "forward" | "back", opts: { replace?: boolean; in
 
   if (dir === "back") {
     if (existingIdx !== -1) {
-      // Reveal the already-mounted ancestor screen in place; unmount exited layers after slide.
       dropKeys = cur.slice(existingIdx + 1).map((e) => e.key);
       nextStack = instant ? cur.slice(0, existingIdx + 1) : cur;
     } else {
-      // Deep-linked screen going back to an ancestor not yet in the stack.
       dropKeys = cur.map((e) => e.key);
       nextStack = instant ? [nextEntry] : [nextEntry, ...cur];
     }
   } else {
     const prevTop = cur[cur.length - 1];
     const kept = cur.filter((e) => e.key !== nextKey);
-    // Replace only removes prevTop if it lives at the current history depth; replacing a sheet
-    // pushed above an ancestor (e.g. /new -> /g/id) keeps the ancestor mounted below.
     if (opts.replace && prevTop && prevTop.depth >= depth) {
       dropKeys = [prevTop.key];
       nextStack = instant ? [...kept.filter((e) => e.key !== prevTop.key), nextEntry] : [...kept, nextEntry];
@@ -216,7 +208,6 @@ export function navigate(to: string, opts: { replace?: boolean; back?: boolean }
   go(to, opts.back ? "back" : "forward", { replace: opts.replace });
 }
 
-/** Back if we came from inside the app, else replace with the fallback. */
 export function back(fallback: string) {
   if (depth > 0) {
     programmaticBack = true;
@@ -247,7 +238,6 @@ addEventListener("popstate", (e) => {
   go(next, dir, { instant: edgeSwipe });
 });
 
-/** Link click handler: client-side navigation for plain left clicks. */
 export function link(e: MouseEvent) {
   const a = e.currentTarget as HTMLAnchorElement;
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -256,8 +246,6 @@ export function link(e: MouseEvent) {
   e.preventDefault();
   navigate(href);
 }
-
-// ---------- scroll restoration ----------
 
 const scrolls = new Map<string, number>();
 const scrollers = new Map<string, HTMLElement>();

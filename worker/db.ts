@@ -44,8 +44,6 @@ export async function mutationOwner(db: DB, id: string): Promise<string | null> 
   return db.prepare(`SELECT user_id FROM mutations WHERE id = ?1`).bind(id).first<string>("user_id");
 }
 
-// ---------- users and sessions ----------
-
 interface MeRow extends Omit<Me, "email_notifications" | "is_admin"> {
   email_notifications: number;
 }
@@ -88,8 +86,6 @@ export async function createSession(db: DB, tokenHash: string, userId: string, n
 export async function deleteSession(db: DB, tokenHash: string) {
   await db.prepare(`DELETE FROM sessions WHERE token_hash = ?1`).bind(tokenHash).run();
 }
-
-// ---------- allowlist (emails already trimmed + lowercased) ----------
 
 export async function isAllowedEmail(db: DB, email: string): Promise<boolean> {
   return (await db.prepare(`SELECT 1 AS x FROM allowed_emails WHERE email = ?1`).bind(email).first()) !== null;
@@ -179,8 +175,6 @@ export async function updateMe(db: DB, userId: string, patch: MePatch): Promise<
   return toMe(res[res.length - 1]!.results[0]!);
 }
 
-// ---------- groups ----------
-
 const GROUP_COLS = `g.id, g.name, g.currency, g.invite_code, g.version, g.created_by, g.created_at, g.archived_at, m.id AS my_member_id`;
 
 /** The group as the caller sees it, or null if they aren't an active member. */
@@ -249,8 +243,6 @@ export async function rotateInvite(
     ])) !== null
   );
 }
-
-// ---------- members ----------
 
 export async function addMember(
   db: DB,
@@ -357,8 +349,6 @@ export async function removeMember(
   );
 }
 
-// ---------- invites ----------
-
 export async function groupByInvite(db: DB, code: string) {
   return db.prepare(`SELECT id, name, currency FROM groups WHERE invite_code = ?1`).bind(code).first<{ id: string; name: string; currency: string }>();
 }
@@ -389,13 +379,11 @@ interface JoinArgs {
   activityId: string;
 }
 
-/** Returns the member id they now hold, or null if the claim was taken first. */
 export async function join(db: DB, a: JoinArgs, now: number): Promise<string | null> {
   const existing = await memberByUser(db, a.userId, a.groupId);
   if (existing && existing.removed_at === null) return existing.id;
 
   if (existing) {
-    // Rejoining: bring the old member row back so their history stays attached.
     const ok = await guarded(db, [
       mutationStmt(
         db,
@@ -442,8 +430,6 @@ export async function join(db: DB, a: JoinArgs, now: number): Promise<string | n
   return ok ? a.newMemberId : null;
 }
 
-// ---------- expenses ----------
-
 interface ExpenseRow extends Omit<Expense, "shares"> {
   shares: string;
 }
@@ -464,17 +450,13 @@ export async function expenseById(db: DB, id: string): Promise<Expense | null> {
 }
 
 interface WriteContext {
-  /** The caller's active member row in the group, or null. */
   me: string | null;
-  /** Active member ids in the group. */
   active: Set<string>;
   existing: Expense | null;
-  /** user_id of an earlier use of this mutation id. */
   mutationBy: string | null;
   currency: string | null;
 }
 
-/** One round trip for everything an expense write needs to decide what to do. */
 export async function writeContext(
   db: DB,
   a: { groupId: string | null; expenseId: string; userId: string; mutationId: string },
@@ -585,8 +567,6 @@ export async function deleteExpense(db: DB, userId: string, me: string, before: 
   ]);
   return res ? toExpense(res[res.length - 1]!.results[0] as ExpenseRow) : null;
 }
-
-// ---------- email notifications ----------
 
 /** Unsent notifications for one person, dropped. */
 const clearQueuedStmt = (db: DB, userId: string) => db.prepare(`DELETE FROM email_queue WHERE user_id = ?1 AND sent_at IS NULL`).bind(userId);
@@ -736,8 +716,6 @@ export async function unsubscribe(db: DB, userId: string) {
   await db.batch([db.prepare(`UPDATE users SET email_notifications = 0 WHERE id = ?1`).bind(userId), clearQueuedStmt(db, userId)]);
 }
 
-// ---------- exchange rates ----------
-
 interface FxRow {
   date: string;
   rates_json: string;
@@ -760,8 +738,6 @@ export async function fxStore(db: DB, date: string, ratesJson: string, now: numb
     .run();
 }
 
-// ---------- activity ----------
-
 export async function activity(db: DB, groupId: string, before: number, limit: number = ACTIVITY_PAGE): Promise<Activity[]> {
   const { results } = await db
     .prepare(
@@ -772,8 +748,6 @@ export async function activity(db: DB, groupId: string, before: number, limit: n
     .run<Activity>();
   return results;
 }
-
-// ---------- sync ----------
 
 /** JSON built inside SQLite, so the Worker never parses or re-serialises expense rows. */
 const EXPENSE_JSON = `json_object('id', e.id, 'group_id', e.group_id, 'kind', e.kind,
@@ -795,7 +769,6 @@ const EXPENSES_PAGE_JSON = `SELECT json_group_array(json(obj) ORDER BY version) 
          WHERE e.group_id = ?1 AND e.version > ?2 ORDER BY e.version LIMIT ?3)`;
 
 interface SyncResult {
-  /** Each entry is one serialised GroupDelta. */
   groupsJson: string[];
   gone: string[];
   more: boolean;
@@ -832,8 +805,6 @@ export async function sync(db: DB, userId: string, since: Record<string, number>
   });
   return { groupsJson, gone, more };
 }
-
-// ---------- OAuth for the MCP server (codes and tokens are stored as SHA-256 hashes) ----------
 
 export interface OAuthClient {
   client_id: string;
@@ -1063,12 +1034,9 @@ export async function revokeGrant(db: DB, userId: string, id: string): Promise<b
   return r.meta.changes > 0;
 }
 
-// ---------- reads for the MCP server: aggregated in SQLite, never whole expense tables in JS ----------
-
 export type MemberRef = Pick<Member, "id" | "name" | "user_id" | "upi_id" | "removed_at">;
 
 interface GroupOverview extends Pick<Group, "id" | "name" | "currency" | "created_at" | "archived_at" | "my_member_id"> {
-  /** SUM(paid - owed) over the caller's live shares: positive means they're owed. */
   my_balance: number;
   members: MemberRef[];
 }
@@ -1100,7 +1068,6 @@ export async function groupMembers(db: DB, groupId: string): Promise<MemberRef[]
   return results;
 }
 
-/** Members, and each one's net balance: SUM(paid - owed) over live expenses, summed by SQLite. */
 export async function groupLedger(db: DB, groupId: string): Promise<{ members: MemberRef[]; balances: Record<string, number> }> {
   const [ms, bs] = await db.batch([
     db.prepare(MEMBER_REFS).bind(groupId),
@@ -1121,14 +1088,11 @@ export async function groupLedger(db: DB, groupId: string): Promise<{ members: M
 }
 
 interface ExpenseFilter {
-  /** Inclusive YYYY-MM-DD bounds on spent_on. */
   after: string | null;
   before: string | null;
   category: string | null;
   kind: ExpenseKind | null;
-  /** Only entries this member paid or owes something on. */
   memberId: string | null;
-  /** Case-insensitive substring of the description. */
   search: string | null;
   includeDeleted: boolean;
   limit: number;
@@ -1158,19 +1122,15 @@ export async function findExpenses(db: DB, groupId: string, f: ExpenseFilter): P
 export type SummaryBy = "category" | "member" | "month";
 
 interface SpendingRow {
-  /** A category, a member id, or YYYY-MM. */
   key: string;
   count: number;
-  /** Expense totals (category, month); for a member, what they owe across those expenses. */
   total: number;
-  /** Member breakdown only: what they paid. */
   paid?: number;
 }
 
 interface SpendingSummary {
   count: number;
   total: number;
-  /** The caller's own paid and owed across the same expenses. */
   my_paid: number;
   my_owed: number;
   rows: SpendingRow[];

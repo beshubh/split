@@ -77,7 +77,6 @@ function classify(r: ApiResult<unknown>): Sent {
   return { k: "rejected", status: r.status, message: r.message };
 }
 
-/** The base version for an edit queued before its create was confirmed: the version the server gave the create. */
 function fillBase(op: Op & { t: "expense.update" | "expense.delete" }): number | null {
   if (op.body.base_version > 0) return op.body.base_version;
   const v = findExpense(op.gid, op.eid)?.version ?? 0;
@@ -120,14 +119,12 @@ async function stillQueued(eid: string, seq: number): Promise<boolean> {
   return false;
 }
 
-/** The server accepted an op: record what it now holds. */
 async function acked(entry: OutboxEntry, data: unknown) {
   const op = entry.op;
   const seq = entry.seq!;
   if (op.t === "expense.create" || op.t === "expense.update" || op.t === "expense.delete") {
     const server = data as Expense;
     const local = findExpense(op.gid, op.eid);
-    // Newer local edits still waiting keep their content; they only learn the new version.
     const next: LocalExpense = (await stillQueued(op.eid, seq)) && local ? { ...local, version: server.version } : server;
     const tx = await rw();
     await persist(tx, { expenses: [next] });
@@ -189,7 +186,6 @@ async function park(entry: OutboxEntry, current: Expense | null, message: string
   if (parked) apply({ expenses: [parked] });
 }
 
-/** A group-level op the server refused. Say so, and resync that group from scratch to undo it locally. */
 async function refuse(entry: OutboxEntry, message: string) {
   const op = entry.op;
   say(`couldn't sync: ${message}`, 6000);
@@ -275,7 +271,6 @@ export async function settleConflict(id: string, pick: "mine" | "theirs") {
     return;
   }
   if (c.mine === null) {
-    // Mine was a delete.
     if (theirsLive && local) {
       await commit({ expenses: [{ ...theirsLive, deleted_at: Date.now(), pending: true }] }, { t: "expense.delete", gid: c.group_id, eid: c.id, body: { mutation_id: uuidv7(), base_version: theirsLive.version } });
     } else if (c.theirs) await commit({ expenses: [c.theirs] }, null);
@@ -283,11 +278,9 @@ export async function settleConflict(id: string, pick: "mine" | "theirs") {
   }
   const { mutation_id: _m, base_version: _b, id: _i, ...draft } = c.mine;
   if (theirsLive) {
-    // Put mine on top of theirs.
     const next: LocalExpense = { ...theirsLive, ...draft, pending: true, conflict: false };
     await commit({ expenses: [next] }, { t: "expense.update", gid: c.group_id, eid: c.id, body: { ...draft, id: c.id, mutation_id: uuidv7(), base_version: theirsLive.version } });
   } else {
-    // Theirs is gone (deleted, or never existed): bring mine back as a new expense.
     if (local) await commit({ expenses: [{ ...local, deleted_at: Date.now(), conflict: false, pending: false }] }, null);
     if (groups.value[c.group_id]) addExpense(c.group_id, draft);
   }

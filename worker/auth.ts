@@ -168,9 +168,6 @@ auth.get("/callback", async (c) => {
   )
     return toLogin(c, "token", tx.next);
 
-  // Invite-only: check before anything is created. Not allowed means no user row and no session.
-  // The login screen names the account and offers another one; `next` survives, so a group invite
-  // link still works after switching accounts.
   const email = normalizeEmail(claims.email);
   if (!(await mayEnter(c.env, email))) {
     return toLogin(c, "not_invited", tx.next, { email });

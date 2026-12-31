@@ -40,10 +40,6 @@ export function rotateInvite(gid: string) {
   commit({ groups: [{ ...g, invite_code: "" }] }, { t: "invite.rotate", gid, body: { mutation_id: uuidv7() } });
 }
 
-/**
- * Adds a name, or (with userId) someone on the app, linked to their account. If that person was
- * in the group before, their old row is reused so the server brings it back as it was.
- */
 export function addMember(gid: string, name: string, userId: string | null): string {
   const old = userId ? (members.value[gid] ?? []).find((m) => m.user_id === userId) : undefined;
   if (old && old.removed_at === null) return old.id;
@@ -78,9 +74,7 @@ export function editExpense(gid: string, eid: string, d: ExpenseDraft, base?: nu
   const cur = findExpense(gid, eid);
   if (!cur) return;
   const g = groups.value[gid]!;
-  // Fields the draft leaves out are cleared, as the server does: an edit back to the group's currency drops the rate.
   const e: LocalExpense = { ...cur, ...NO_FX, ...d, updated_by: g.my_member_id, updated_at: Date.now(), pending: true, conflict: false };
-  // The version the person was looking at. 0 if the server hasn't confirmed the create yet.
   const base_version = base ?? cur.version;
   commit({ expenses: [e] }, { t: "expense.update", gid, eid, body: { ...d, mutation_id: uuidv7(), id: eid, base_version } });
 }
@@ -115,7 +109,6 @@ export function updateMe(patch: MePatch) {
   if (!user) return;
   me.value = { ...user, ...patch };
   const member: Member[] = [];
-  // Only the name and UPI id show on member rows; the email preference is the person's own.
   const shown = patch.name !== undefined || patch.upi_id !== undefined;
   for (const g of shown ? Object.values(groups.value) : []) {
     const m = (members.value[g.id] ?? []).find((x) => x.id === g.my_member_id);

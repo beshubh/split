@@ -16,7 +16,6 @@ type C = Context<Env>;
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const DEFAULT_VERSION = "2025-06-18";
 const MAX_BODY = 64 * 1024;
-/** last_used_at is written at most this often per grant. */
 const TOUCH_MS = 5 * 60 * 1000;
 
 const INSTRUCTIONS =

@@ -43,7 +43,6 @@ const privacyHeaders = {
 root.get("/privacy", (c) => c.html(PRIVACY_HTML, 200, privacyHeaders));
 root.get("/privacy/", (c) => c.html(PRIVACY_HTML, 200, privacyHeaders));
 
-// ---------- unsubscribe: the signed link in every email ----------
 // GET only asks (link scanners and prefetchers follow GETs); POST turns emails off. The POST is
 // also RFC 8058 one-click: mail apps send u and sig in the query, "List-Unsubscribe=One-Click" as the body.
 
@@ -93,14 +92,12 @@ app.use("*", async (c, next) => {
 
 app.route("/auth", auth);
 
-/** The signed-in person, or null. `is_admin` is worked out here so every response that returns Me carries it. */
 async function sessionUser(c: C): Promise<Required<Me> | null> {
   const token = getCookie(c, SESSION_COOKIE);
   const user = token ? await db.userBySession(c.env.DB, await sha256hex(token), Date.now()) : null;
   return user && { ...user, is_admin: isAdmin(c.env, user.email) };
 }
 
-// ---------- admin: who may sign in ----------
 // Registered before the general session check: anyone who isn't an admin, signed in or not,
 // gets the same 404 as a route that doesn't exist.
 
@@ -190,8 +187,6 @@ async function replayed(c: C, mutationId: string): Promise<boolean> {
   return true;
 }
 
-// ---------- sync ----------
-
 app.post("/sync", async (c) => {
   const body = await json(c);
   const raw = body.groups;
@@ -205,8 +200,6 @@ app.post("/sync", async (c) => {
   const out = `{"me":${JSON.stringify(user)},"groups":[${res.groupsJson.join(",")}],"gone":${JSON.stringify(res.gone)},"more":${res.more}}`;
   return c.body(out, 200, { "Content-Type": "application/json" });
 });
-
-// ---------- me ----------
 
 app.get("/me", (c) => c.json(c.get("user")));
 
@@ -223,14 +216,9 @@ app.patch("/me", async (c) => {
   return c.json({ ...(await db.updateMe(c.env.DB, c.get("user").id, patch)), is_admin: c.get("user").is_admin });
 });
 
-// ---------- people on the app ----------
-
-/** The localhost dev login is on, so the accounts it makes count as people on the app. */
 const devOpen = (c: C) => c.env.DEV_AUTH === "1" && isLocalHost(c.req.url);
 
 app.get("/users", async (c) => c.json({ users: await db.appUsers(c.env.DB, adminEmails(c.env), devOpen(c)) } satisfies UsersResponse));
-
-// ---------- apps connected over OAuth (the MCP server) ----------
 
 app.get("/oauth/grants", async (c) => c.json({ grants: await db.oauthGrants(c.env.DB, c.get("user").id, Date.now()) } satisfies OAuthGrantsResponse));
 
@@ -239,8 +227,6 @@ app.delete("/oauth/grants/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-// ---------- exchange rates ----------
-
 app.get("/fx", async (c) => {
   const date = c.req.query("date");
   if (date !== undefined && !rules.isDate(date)) throw badRequest("date must be a real YYYY-MM-DD date");
@@ -248,8 +234,6 @@ app.get("/fx", async (c) => {
   if (!r) throw new ApiError(503, "fx_unavailable", "exchange rates aren't available right now");
   return c.json(r);
 });
-
-// ---------- groups ----------
 
 app.post("/groups", async (c) => {
   const body = await json(c);
@@ -306,8 +290,6 @@ app.post("/groups/:id/invite/rotate", async (c) => {
   throw new ApiError(403, "forbidden", "you are no longer in this group");
 });
 
-// ---------- members ----------
-
 app.post("/groups/:id/members", async (c) => {
   const g = await visibleGroup(c, c.req.param("id"));
   const body = await json(c);
@@ -326,7 +308,6 @@ app.post("/groups/:id/members", async (c) => {
   return c.json(m, done ? 201 : 200);
 });
 
-/** Adding someone who's on the app: linked to their account, or their old row back if they'd left. */
 async function addAppUser(c: C, g: Group, body: { id: string; user_id: unknown }, mutationId: string): Promise<Response> {
   if (!isUuid(body.user_id)) throw badRequest("user_id must be a UUID");
   const [target] = await db.appUsers(c.env.DB, adminEmails(c.env), devOpen(c), body.user_id);
@@ -338,8 +319,6 @@ async function addAppUser(c: C, g: Group, body: { id: string; user_id: unknown }
     Date.now(),
   );
   if (!r) {
-    // Refused. A retry of this same add, or someone adding them at the same moment, means
-    // they're in either way; otherwise the group is full (or we're not in it any more).
     await replayed(c, mutationId);
     const held = await db.memberByUser(c.env.DB, target.id, g.id);
     if (!held || held.removed_at !== null) throw new ApiError(409, "group_full", `a group can have at most ${LIMITS.maxMembers} people`);
@@ -369,8 +348,6 @@ app.delete("/groups/:id/members/:mid", async (c) => {
   }
   return c.json({ ok: true });
 });
-
-// ---------- invites ----------
 
 const inviteParam = (v: string) => {
   const code = normalizeInvite(v);
@@ -408,8 +385,6 @@ app.post("/invites/:code/join", async (c) => {
   }
   return c.json({ group_id: g.id, member_id: memberId });
 });
-
-// ---------- expenses ----------
 
 /** Replays and rejected guards share this ending: 200 with current state, 403, or 409 with the server copy. */
 async function expenseRejected(c: C, mutationId: string, expenseId: string, groupId: string): Promise<Response> {
@@ -485,8 +460,6 @@ app.delete("/expenses/:id", async (c) => {
   return c.json(deleted);
 });
 
-// ---------- activity ----------
-
 app.get("/groups/:id/activity", async (c) => {
   const g = await visibleGroup(c, c.req.param("id"));
   const q = c.req.query("before");
@@ -508,7 +481,6 @@ root.route("/api", app);
 root.route("/", oauth);
 root.route("/mcp", mcp);
 
-/** Every 15 minutes (wrangler.jsonc triggers): send the email digests. */
 async function scheduled(_controller: ScheduledController, env: CloudflareBindings, ctx: ExecutionContext) {
   ctx.waitUntil(flushEmailQueue(env, Date.now()).catch((e: unknown) => console.error("email: flush failed", e)));
 }

@@ -30,7 +30,6 @@ export function useGroup(gid: string): { v: GroupView; state: "ready" } | { v: n
   return { v: null, state: navigator.onLine ? "missing" : "offline" };
 }
 
-/** What a group screen shows while it has no group to show. */
 export function GroupPending({ state }: { state: PendingState }) {
   if (state === "missing") return <Missing />;
   return (

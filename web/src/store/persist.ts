@@ -1,4 +1,3 @@
-/** Writing a Change into IndexedDB, inside a transaction the caller owns. */
 import type { Meta, RW } from "./idb";
 import { type Change, keepLocal, memberPending, screenServer } from "./local";
 

@@ -14,10 +14,6 @@ const OXR = "https://openexchangerates.org/api";
 
 export const todayUtc = (now: number) => new Date(now).toISOString().slice(0, 10);
 
-/**
- * Keeps only valid, positive rates for currencies we know. Skipping an oddball or deprecated
- * upstream entry keeps the rest of the table working; an empty table or missing USD is refused.
- */
 function cleanRates(v: unknown): Rates | null {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
   const out: Rates = {};

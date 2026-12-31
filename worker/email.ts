@@ -21,7 +21,6 @@ const CLAIM_MS = 10 * 60_000;
 const KEEP_MS = 7 * 24 * 60 * 60_000;
 /** One Resend call per person: stays well inside a cron run's subrequest limit. */
 const USERS_PER_RUN = 40;
-/** Lines in one digest before "and N more". */
 const MAX_LINES = 30;
 
 interface EmailEnv {
@@ -38,8 +37,6 @@ interface Email {
   html: string;
   headers?: Record<string, string>;
 }
-
-// ---------- the queued events ----------
 
 interface MemberAddPayload {
   actor: string;
@@ -96,8 +93,6 @@ export function parseItem(row: Pick<db.QueuedEmail, "kind" | "group_id" | "creat
   };
 }
 
-// ---------- rendering ----------
-
 const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ESC[c] ?? c);
 
@@ -140,7 +135,6 @@ export function digestSubject(items: DigestItem[]): string {
 
 const groupUrl = (groupId: string) => `${APP_URL}/g/${encodeURIComponent(groupId)}`;
 
-/** One digest: the person's events, oldest first, grouped by group in the order they happened. */
 export function renderDigest(to: { email: string }, items: DigestItem[], unsubscribeUrl: string): Email {
   const sorted = [...items].sort((a, b) => a.created_at - b.created_at);
   const byGroup = new Map<string, DigestItem[]>();
@@ -195,8 +189,6 @@ export function renderInvite(to: string, by: { name: string; email: string }): E
   };
 }
 
-// ---------- signed unsubscribe links ----------
-
 const enc = new TextEncoder();
 const UNSUB_DOMAIN = "split-unsub-v1:";
 
@@ -243,11 +235,8 @@ export function unsubscribePage(state: "invalid" | "confirm" | "done", userId = 
   );
 }
 
-// ---------- sending ----------
-
 const redact = (s: string, key: string) => (key ? s.split(key).join("[redacted]") : s).slice(0, 300);
 
-/** POSTs one email to Resend. Never throws; the error never contains the key. `busy`: Resend's rate limit (429). */
 async function sendEmail(
   key: string,
   email: Email,
@@ -268,7 +257,6 @@ async function sendEmail(
   }
 }
 
-/** The invite after an admin adds someone to the allowlist. False when not sent (no key, or Resend said no). */
 export async function sendInvite(env: EmailEnv, to: string, by: { name: string; email: string }, now: number): Promise<boolean> {
   const key = env.RESEND_API_KEY;
   if (!key) return false;
@@ -278,9 +266,7 @@ export async function sendInvite(env: EmailEnv, to: string, by: { name: string; 
 }
 
 interface FlushResult {
-  /** Digests Resend accepted. */
   sent: number;
-  /** Digests that failed and will be retried (until MAX_ATTEMPTS). */
   failed: number;
   /** People put off to the next run by Resend's rate limit, attempts unchanged. */
   deferred: number;

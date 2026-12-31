@@ -30,8 +30,6 @@ async function copy(text: string, what: string) {
   }
 }
 
-// ---------- group info: invite, people, settings ----------
-
 export function InfoScreen({ gid }: { gid: string }) {
   const { v, state } = useGroup(gid);
   const [newName, setNewName] = useState("");
@@ -282,8 +280,6 @@ export function InfoScreen({ gid }: { gid: string }) {
   );
 }
 
-// ---------- activity ----------
-
 const activityCache = new Map<string, { items: Activity[]; next: number | null }>();
 
 export function ActivityScreen({ gid }: { gid: string }) {
@@ -340,8 +336,6 @@ export function ActivityScreen({ gid }: { gid: string }) {
     </div>
   );
 }
-
-// ---------- join ----------
 
 /**
  * On iPhone an invite link opens in Safari, but the home-screen app has its own storage and sign-in.
@@ -569,8 +563,6 @@ export function JoinScreen({ code }: { code?: string }) {
     </div>
   );
 }
-
-// ---------- me ----------
 
 export function MeScreen() {
   const user = me.value;
@@ -851,8 +843,6 @@ function AccessSection() {
   );
 }
 
-// ---------- login ----------
-
 export function LoginScreen({ next }: { next: string }) {
   const [devName, setDevName] = useState("");
   const params = new URLSearchParams(location.search);
@@ -918,8 +908,6 @@ export function LoginScreen({ next }: { next: string }) {
   );
 }
 
-// ---------- install ----------
-
 export function InstallScreen() {
   return (
     <div class="screen">
@@ -949,8 +937,6 @@ export function InstallScreen() {
     </div>
   );
 }
-
-// ---------- conflicts ----------
 
 export function ConflictsScreen() {
   const list = conflicts.value;

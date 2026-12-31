@@ -39,16 +39,12 @@ const MAX_GRANTS_PER_USER = 25;
 const originOf = (c: Context) => new URL(c.req.url).origin;
 export const resourceOf = (c: Context) => `${originOf(c)}/mcp`;
 export const resourceMetadataOf = (c: Context) => `${originOf(c)}/.well-known/oauth-protected-resource`;
-/** The localhost dev login is on, so the accounts it made count as people who may sign in. */
 export const devLogin = (env: { DEV_AUTH?: string }, url: string) => env.DEV_AUTH === "1" && isLocalHost(url);
 const secure = (c: Context) => new URL(c.req.url).protocol === "https:";
 
-/** May this user sign in right now? Admins, the allowlist, or a dev account while dev login is on. */
 async function userMayEnter(c: C, userId: string): Promise<boolean> {
   return (await db.appUsers(c.env.DB, adminEmails(c.env), devLogin(c.env, c.req.url), userId)).length > 0;
 }
-
-// ---------- scopes, redirect URIs, client names ----------
 
 /**
  * A requested scope, normalized: read_write if asked for anywhere, else read. Nothing asked:
@@ -90,7 +86,6 @@ export function redirectUriProblem(v: unknown): string | null {
   return null;
 }
 
-/** The registered name, tidied; the default when none is given. */
 function clientName(v: unknown): Result<string> {
   if (v === undefined || v === null) return { ok: true, value: DEFAULT_CLIENT_NAME };
   if (typeof v !== "string") return { ok: false, error: "client_name must be text" };
@@ -99,8 +94,6 @@ function clientName(v: unknown): Result<string> {
   if (/[\u0000-\u001f\u007f-\u009f]/.test(r.value)) return { ok: false, error: "client_name can't contain control characters" };
   return { ok: true, value: r.value || DEFAULT_CLIENT_NAME };
 }
-
-// ---------- bodies ----------
 
 type Params = { ok: true; p: Map<string, string>; dup: boolean } | { ok: false; status: 400 | 413; error: string };
 
@@ -135,8 +128,6 @@ async function readParams(c: C, allowJson: boolean): Promise<Params> {
   }
   return { ok: true, p, dup };
 }
-
-// ---------- the open endpoints: discovery, register, token, revoke ----------
 
 const NO_STORE = { "Cache-Control": "no-store", Pragma: "no-cache", "X-Content-Type-Options": "nosniff" };
 
@@ -235,8 +226,6 @@ oauth.post("/oauth/register", async (c) => {
   );
 });
 
-// ---------- token ----------
-
 const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 
 /** The resource a token request names, if any, must be this server's MCP endpoint. */
@@ -299,7 +288,6 @@ oauth.post("/oauth/token", async (c) => {
     const redirectUri = p("redirect_uri");
     const verifier = p("code_verifier");
     if (!code || !clientId || !redirectUri || !verifier) return oauthError(c, 400, "invalid_request", "code, client_id, redirect_uri and code_verifier are required");
-    // Used up whatever happens next: a code is good for one try.
     const row = await db.consumeAuthCode(c.env.DB, await sha256hex(code), admins, dev);
     if (!row || row.expires_at <= Date.now()) return oauthError(c, 400, "invalid_grant", "that code is unknown, expired or already used");
     if (row.client_id !== clientId) return oauthError(c, 400, "invalid_grant", "that code was issued to another client");
@@ -343,8 +331,6 @@ oauth.post("/oauth/revoke", async (c) => {
   await db.revokeToken(c.env.DB, await sha256hex(token), r.p.get("client_id") || null);
   return c.json({});
 });
-
-// ---------- authorize: consent ----------
 
 interface AuthRequest {
   client: db.OAuthClient;
@@ -425,7 +411,6 @@ oauth.get("/oauth/authorize", async (c) => {
 });
 
 oauth.post("/oauth/authorize", async (c) => {
-  // The consent form posts to itself: anything else is another site trying to approve for them.
   if (c.req.header("Origin") !== originOf(c)) return errorPage(c, 403, "request from another site", "go back to the app and connect again.");
   const form = await readParams(c, false);
   const csrf = getCookie(c, CSRF_COOKIE);
@@ -466,8 +451,6 @@ oauth.post("/oauth/authorize", async (c) => {
   return back(c, r.req, { code });
 });
 
-// ---------- pages (server-rendered, no script) ----------
-
 const PAGE_HEADERS = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
@@ -478,10 +461,8 @@ const PAGE_HEADERS = {
 };
 
 const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-/** For text and for attribute values (always double-quoted). */
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ESC[ch]!);
 
-/** The look of /privacy: the app's mono font and colours, dark or light. */
 function page(title: string, body: string): string {
   return `<!doctype html>
 <html lang="en">

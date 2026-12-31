@@ -8,7 +8,6 @@ import { GroupPending, useGroup } from "./loading";
 import { groupHue } from "./look";
 import { link, navigate, scrollRef } from "./router";
 
-/** upi://pay link. Every value is percent-encoded; the amount uses a dot and two decimals. */
 function upiLink(p: { pa: string; pn: string; amount: number; note: string }): string {
   const q = [
     `pa=${encodeURIComponent(p.pa)}`,
@@ -96,7 +95,6 @@ export function PaySheet({ gid, from, to }: { gid: string; from: string; to: str
 
   const full = fullSettleAmount(v, payer, payee);
 
-  // If PaySheet mounted before the group finished syncing (deep link), fill once it arrives.
   useEffect(() => {
     if (!v || hadGroupRef.current) return;
     hadGroupRef.current = true;

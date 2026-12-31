@@ -15,7 +15,6 @@ import { dayLabel, guessCategory } from "./format";
 import { groupHue } from "./look";
 import { back } from "./router";
 
-/** [mode, long name for the summary line, short label for the segmented bar]. */
 const MODES: [SplitMode, string, string][] = [
   ["equal", "equally", "equally"],
   ["exact", "exact amounts", "exact"],
@@ -23,7 +22,6 @@ const MODES: [SplitMode, string, string][] = [
   ["shares", "shares", "shares"],
 ];
 
-/** A typed exchange rate: a plain positive decimal. */
 function parseRate(s: string): number | null {
   const t = s.trim().replace(/,/g, "");
   if (!/^\d{1,9}(\.\d{1,12})?$/.test(t)) return null;
@@ -31,7 +29,6 @@ function parseRate(s: string): number | null {
   return n > 0 ? n : null;
 }
 
-/** A rate or a converted total the person typed in themselves (from a card statement, say). */
 type Override = { kind: "rate" | "total"; text: string } | null;
 
 interface SheetInit {
@@ -48,7 +45,6 @@ interface SheetInit {
   ecur: string;
   rate: number | null;
   over: Override;
-  /** "currency|date" whose rate is already settled, so opening an expense doesn't refetch it. */
   fxKey: string;
   version: number;
   exists: boolean;
@@ -83,14 +79,12 @@ function initialState(v: GroupView, eid: string | null): SheetInit {
   const { orig_amount: origAmount, fx_rate: fxRate } = e;
   const ecur = e.orig_currency ?? cur;
   const foreign = e.orig_currency !== null && origAmount !== null && fxRate !== null;
-  // A stored rate that doesn't reproduce the stored total exactly came from a typed-in total.
   const over: Override =
     foreign && convertMinor(origAmount, ecur, cur, fxRate) !== e.amount ? { kind: "total", text: moneyToInput(e.amount, cur) } : null;
   let parsed: Partial<SplitInputV1> = {};
   try {
     parsed = JSON.parse(e.split_input) as Partial<SplitInputV1>;
   } catch {
-    // Older or foreign input: fall back to the shares.
   }
   return {
     amount: foreign ? moneyToInput(origAmount, ecur) : moneyToInput(e.amount, cur),
@@ -120,7 +114,6 @@ export function ExpenseSheet({ gid, eid }: { gid: string; eid: string | null }) 
   return <ExpenseForm v={v} eid={eid} />;
 }
 
-/** A tappable word in the form's sentence; it opens its part of the form below. */
 type Part = "payer" | "split" | "date" | "cur" | "fx";
 
 function Tok(p: { part: Part; open: Part | null; setOpen: (v: Part | null) => void; children: preact.ComponentChildren }) {
@@ -145,17 +138,12 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
   const [included, setIncluded] = useState<Set<string>>(init.included);
   const [typed, setTyped] = useState<Record<string, string>>(init.typed);
   const [date, setDate] = useState(init.date);
-  /** Which part of the sentence is open below it, if any. */
   const [open, setOpen] = useState<Part | null>(null);
-  /** The currency the amount was paid in; the group's unless picked. */
   const [ecur, setEcur] = useState(init.ecur);
-  /** 1 ecur = autoRate group currency: looked up for the date, or as stored. */
   const [autoRate, setAutoRate] = useState<number | null>(init.rate);
-  /** The rate is the latest, standing in for the day's (offline, or not fetched yet). */
   const [approx, setApprox] = useState(false);
   const [over, setOver] = useState<Override>(init.over);
   const fxKey = useRef(init.fxKey);
-  /** Bumped to look the rate up again after dropping a typed one. */
   const [fxTick, setFxTick] = useState(0);
   const [tried, setTried] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -168,7 +156,6 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
     if (!init.exists) amountEl.current?.focus();
   }, []);
 
-  // The rate for the currency and day: the latest at once (it's on the device), then the day's own.
   useEffect(() => {
     const key = `${ecur}|${date}`;
     if (!foreign || key === fxKey.current) return;
@@ -202,8 +189,6 @@ function ExpenseForm({ v, eid }: { v: GroupView; eid: string | null }) {
   const people = v.members.filter((m) => m.removed_at === null || e?.shares.some((s) => s.member_id === m.id));
   const allowed = new Set(people.map((m) => m.id));
 
-  // Build the draft and its first problem, if any.
-  // What was paid, in its own currency; and in the group's, which is what balances count.
   const origMinor = parseMoney(amount, foreign ? ecur : cur);
   const rate = over?.kind === "rate" ? parseRate(over.text) : autoRate;
   const groupMinor = !origMinor

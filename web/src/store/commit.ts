@@ -1,7 +1,3 @@
-/**
- * The single path for local writes: update signals now (the UI responds at once),
- * then write the change and its outbox entry in one IndexedDB transaction.
- */
 import { rw, type RW } from "./idb";
 import { apply, type Change } from "./local";
 import type { Op, OutboxEntry } from "./ops";
@@ -13,11 +9,6 @@ import { me, memoryOnly, outboxCount, say } from "./state";
 /** Ops that edit one expense, and so can be folded into an earlier unsent op on it. */
 const eidOf = (op: Op) => ("eid" in op ? op.eid : null);
 
-/**
- * Folds `next` into the last unsent entry for the same expense, if there is one.
- * Returns the entry to keep (possibly changed), or "drop" when a create and delete cancel out.
- * Entries that were ever sent (attempts > 0) are never touched: the server may have applied them.
- */
 function merge(prev: OutboxEntry, next: Op): OutboxEntry | "drop" | null {
   if (prev.attempts > 0) return null;
   const p = prev.op;
