@@ -1,9 +1,9 @@
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
-import type { Activity, Allowlist, InvitePreview, MePatch, OAuthGrant, OAuthGrantsResponse } from "../../../shared/api";
+import type { Activity, Allowlist, Expense, InvitePreview, MePatch, OAuthGrant, OAuthGrantsResponse } from "../../../shared/api";
 import { APP_NAME } from "../../../shared/constants";
 import { formatInvite, normalizeInvite } from "../../../shared/invite";
-import { describeActivity as describe } from "../../../shared/activity";
+import { describeActivity } from "../../../shared/activity";
 import { formatMoney } from "../../../shared/money";
 import * as rules from "../../../shared/rules";
 import { addMember, joinInvite, previewInvite, removeMember, rotateInvite, updateGroup, updateMe } from "../store/actions";
@@ -70,13 +70,11 @@ export function InfoScreen({ gid }: { gid: string }) {
         <Band hue={groupHue(gid)} path={`~/groups/${g.name}/`} title="people" backTo={`/g/${gid}`} right={<Status />}>
           <div class="hero invite-box">
             <span class="say">invite with a link</span>
-            {g.invite_code && (
-              <Btn quiet class="code-toggle" expanded={showCode} onClick={() => setShowCode(!showCode)}>
-                {showCode ? "hide code" : "show code"}
-              </Btn>
-            )}
             {g.invite_code ? (
               <>
+                <Btn quiet class="code-toggle" expanded={showCode} onClick={() => setShowCode(!showCode)}>
+                  {showCode ? "hide code" : "show code"}
+                </Btn>
                 <span class="url ell">{link.replace(/^https?:\/\//, "")}</span>
                 <div class="ib-actions">
                   {"share" in navigator ? (
@@ -297,7 +295,6 @@ export function ActivityScreen({ gid }: { gid: string }) {
   const load = async (before: number | null) => {
     setState("loading");
     const r = await cachedActivity(gid, before, (cached) => {
-      if (before !== null) return;
       if (!activityCache.has(gid)) activityCache.set(gid, { items: cached, next: null });
       setItems((cur) => cur ?? cached);
     });
@@ -328,7 +325,7 @@ export function ActivityScreen({ gid }: { gid: string }) {
             <div key={a.id}>
               {head && <Rule label={dayLabel(key)} />}
               <p>
-                <span class="b">{name(a.member_id)}</span> {describe(a, name, v.group.currency)}
+                <span class="b">{name(a.member_id)}</span> {describeActivity(a, name, v.group.currency)}
               </p>
             </div>
           );
@@ -404,7 +401,7 @@ function SignedInAs({ back }: { back: string }) {
 function InviteCard({ preview, lead }: { preview: InvitePreview; lead: string }) {
   const n = preview.group.member_count;
   return (
-    <div class="invite-card" style={{ "--g": groupHue(preview.group.id) } as Record<string, string>}>
+    <div class="invite-card" style={{ "--g": groupHue(preview.group.id) }}>
       <div class="k">{lead}</div>
       <h2>{preview.group.name}</h2>
       <div class="ppl">
@@ -966,7 +963,7 @@ export function ConflictsScreen() {
           const v = groupView(c.group_id).value;
           const cur = v?.group.currency ?? "INR";
           const who = (id: string) => (v ? memberName(v, id) : "someone");
-          const card = (title: string, e: { description: string; amount: number; spent_on: string; shares: { member_id: string; paid: number; owed: number }[] } | null, gone: string) => (
+          const card = (title: string, e: Pick<Expense, "description" | "amount" | "spent_on" | "shares"> | null, gone: string) => (
             <div class="card">
               <h3>{title}</h3>
               {e ? (
