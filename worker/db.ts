@@ -366,7 +366,7 @@ export async function groupByInvite(db: DB, code: string) {
 export async function invitePreview(db: DB, code: string, userId: string): Promise<InvitePreview | null> {
   const g = await groupByInvite(db, code);
   if (!g) return null;
-  const [members, mine] = await db.batch<{ id: string; name: string; user_id: string | null } | { n: number }>([
+  const [members, mine] = await db.batch([
     db.prepare(`SELECT id, name, user_id FROM members WHERE group_id = ?1 AND removed_at IS NULL ORDER BY name`).bind(g.id),
     db.prepare(`SELECT count(*) AS n FROM members WHERE group_id = ?1 AND user_id = ?2 AND removed_at IS NULL`).bind(g.id, userId),
   ]);
@@ -374,7 +374,7 @@ export async function invitePreview(db: DB, code: string, userId: string): Promi
   return {
     group: { ...g, member_count: rows.length },
     unclaimed: rows.filter((m) => m.user_id === null).map(({ id, name }) => ({ id, name })),
-    already_member: ((mine!.results[0] as { n: number }).n ?? 0) > 0,
+    already_member: (mine!.results[0] as { n: number }).n > 0,
   };
 }
 
@@ -391,10 +391,7 @@ interface JoinArgs {
 
 /** Returns the member id they now hold, or null if the claim was taken first. */
 export async function join(db: DB, a: JoinArgs, now: number): Promise<string | null> {
-  const existing = await db
-    .prepare(`SELECT id, removed_at FROM members WHERE group_id = ?1 AND user_id = ?2`)
-    .bind(a.groupId, a.userId)
-    .first<{ id: string; removed_at: number | null }>();
+  const existing = await memberByUser(db, a.userId, a.groupId);
   if (existing && existing.removed_at === null) return existing.id;
 
   if (existing) {
@@ -474,22 +471,22 @@ interface WriteContext {
   existing: Expense | null;
   /** user_id of an earlier use of this mutation id. */
   mutationBy: string | null;
+  currency: string | null;
 }
 
 /** One round trip for everything an expense write needs to decide what to do. */
 export async function writeContext(
   db: DB,
   a: { groupId: string | null; expenseId: string; userId: string; mutationId: string },
-): Promise<WriteContext & { groupId: string | null; currency: string | null }> {
-  const [mut, exp] = await db.batch<{ user_id: string } | ExpenseRow>([
+): Promise<WriteContext> {
+  const [mut, exp] = await db.batch([
     db.prepare(`SELECT user_id FROM mutations WHERE id = ?1`).bind(a.mutationId),
     expenseStmt(db, a.expenseId),
   ]);
-  const existingRow = (exp!.results[0] as ExpenseRow | undefined) ?? null;
-  const existing = existingRow ? toExpense(existingRow) : null;
-  const groupId = a.groupId ?? existing?.group_id ?? null;
-  const ctx: WriteContext & { groupId: string | null; currency: string | null } = {
-    groupId,
+  const row = exp!.results[0] as ExpenseRow | undefined;
+  const existing = row ? toExpense(row) : null;
+  const groupId = a.groupId ?? existing?.group_id;
+  const ctx: WriteContext = {
     currency: null,
     me: null,
     active: new Set(),
@@ -497,7 +494,7 @@ export async function writeContext(
     mutationBy: (mut!.results[0] as { user_id: string } | undefined)?.user_id ?? null,
   };
   if (!groupId) return ctx;
-  const [ms, g] = await db.batch<{ id: string; user_id: string | null } | { currency: string }>([
+  const [ms, g] = await db.batch([
     db.prepare(`SELECT id, user_id FROM members WHERE group_id = ?1 AND removed_at IS NULL`).bind(groupId),
     db.prepare(`SELECT currency FROM groups WHERE id = ?1`).bind(groupId),
   ]);
@@ -1068,21 +1065,9 @@ export async function revokeGrant(db: DB, userId: string, id: string): Promise<b
 
 // ---------- reads for the MCP server: aggregated in SQLite, never whole expense tables in JS ----------
 
-export interface MemberRef {
-  id: string;
-  name: string;
-  user_id: string | null;
-  upi_id: string | null;
-  removed_at: number | null;
-}
+export type MemberRef = Pick<Member, "id" | "name" | "user_id" | "upi_id" | "removed_at">;
 
-interface GroupOverview {
-  id: string;
-  name: string;
-  currency: string;
-  created_at: number;
-  archived_at: number | null;
-  my_member_id: string;
+interface GroupOverview extends Pick<Group, "id" | "name" | "currency" | "created_at" | "archived_at" | "my_member_id"> {
   /** SUM(paid - owed) over the caller's live shares: positive means they're owed. */
   my_balance: number;
   members: MemberRef[];
@@ -1117,7 +1102,7 @@ export async function groupMembers(db: DB, groupId: string): Promise<MemberRef[]
 
 /** Members, and each one's net balance: SUM(paid - owed) over live expenses, summed by SQLite. */
 export async function groupLedger(db: DB, groupId: string): Promise<{ members: MemberRef[]; balances: Record<string, number> }> {
-  const [ms, bs] = await db.batch<MemberRef | { member_id: string; balance: number }>([
+  const [ms, bs] = await db.batch([
     db.prepare(MEMBER_REFS).bind(groupId),
     db
       .prepare(
@@ -1128,10 +1113,11 @@ export async function groupLedger(db: DB, groupId: string): Promise<{ members: M
       )
       .bind(groupId),
   ]);
+  const members = ms!.results as MemberRef[];
   const balances: Record<string, number> = {};
-  for (const m of ms!.results as MemberRef[]) balances[m.id] = 0;
+  for (const m of members) balances[m.id] = 0;
   for (const b of bs!.results as { member_id: string; balance: number }[]) balances[b.member_id] = b.balance;
-  return { members: ms!.results as MemberRef[], balances };
+  return { members, balances };
 }
 
 interface ExpenseFilter {
@@ -1203,7 +1189,7 @@ export async function spendingSummary(db: DB, groupId: string, memberId: string,
             GROUP BY key ORDER BY key`
         : `SELECT e.category AS key, count(*) AS count, SUM(e.amount) AS total FROM expenses e WHERE ${live}
             GROUP BY e.category ORDER BY total DESC, key`;
-  const [tot, mine, rows] = await db.batch<{ count: number; total: number } | { paid: number; owed: number } | SpendingRow>([
+  const [tot, mine, rows] = await db.batch([
     db.prepare(`SELECT count(*) AS count, COALESCE(SUM(e.amount), 0) AS total FROM expenses e WHERE ${live}`).bind(groupId, f.after, f.before),
     db
       .prepare(
