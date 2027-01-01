@@ -294,8 +294,6 @@ function PhoneHome() {
   return (
     <div class="screen home">
       <Top
-        title={APP_NAME}
-        logo
         right={
           <>
             <Status />

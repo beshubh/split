@@ -1,12 +1,16 @@
-# split
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg">
+    <img src=".github/assets/logo-light.svg" alt="split" height="100">
+  </picture>
+</h1>
 
 Split expenses with friends. `split` is an installable web app for phones, tablets, and desktops that works offline, runs on Cloudflare's free plan, and has an MCP server (OAuth, read-only or read-write) so an AI assistant can log expenses and check balances for you.
 
-```
-┌─┐┌─┐┬  ┬┌┬┐
-└─┐├─┘│  │ │
-└─┘┴  ┴─┘┴ ┴
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/preview-dark.png">
+  <img src=".github/assets/preview-light.png" alt="A group in split on a desktop: expenses by day, everyone's balance, and the fewest payments that settle it">
+</picture>
 
 - **Local-first.** Every balance and each group's newest entries live in IndexedDB; older entries load as you scroll and stay. Changes apply immediately, queue in an outbox, and sync when the network returns. Concurrent edits to the same expense surface a conflict choice so neither edit is dropped.
 - **Exact money.** Amounts use integer minor units everywhere. Splits always net to zero, debts simplify to the fewest payments, and INR settlements generate UPI payment links.
@@ -14,6 +18,11 @@ Split expenses with friends. `split` is an installable web app for phones, table
 - **Invite-only.** Admins manage the Google account allowlist from `/admin`.
 - **MCP support.** Includes an authenticated MCP server at `/mcp` with OAuth discovery for AI clients.
 - **Small.** `bun run budgets` enforces limits of 60 KB gzipped JS, 10 KB gzipped CSS, and 40 KB fonts (measured at 46.3 KB JS, 7.8 KB CSS, and 10.6 KB fonts).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/phone-dark.png">
+  <img src=".github/assets/phone-light.png" alt="split on a phone: home, adding an expense, and settling up">
+</picture>
 
 ## Stack
 
@@ -33,7 +42,7 @@ worker/      Worker routes (index.ts), SQL (db.ts), auth, email digests, FX, and
 web/src/     Client store (IndexedDB, outbox, sync, signals) and Preact UI screens
 migrations/  D1 SQL migrations (0001_init.sql through 0005_mcp_oauth.sql)
 tests/       Unit tests (Node), API tests (workerd with D1), and Playwright e2e tests
-scripts/     Font subsetting, icons, size budgets, and benchmarks
+scripts/     Font subsetting, icons, README images (brand.mjs), size budgets, and benchmarks
 ```
 
 ## Setup

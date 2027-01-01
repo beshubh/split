@@ -10,6 +10,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Me, OAuthScope } from "../shared/api";
 import { APP_NAME, SESSION_COOKIE } from "../shared/constants";
 import { uuidv7 } from "../shared/id";
+import { WORDMARK } from "../shared/mark";
 import { cleanText, type Result } from "../shared/rules";
 import { adminEmails } from "./access";
 import { isLocalHost } from "./auth";
@@ -475,16 +476,17 @@ function page(title: string, body: string): string {
     <meta name="theme-color" content="#0f100e" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f5f3ec" media="(prefers-color-scheme: light)" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
     <style>
       @font-face { font-family: "split mono"; src: url("/fonts/mono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
       @font-face { font-family: "split mono"; src: url("/fonts/mono-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
       :root {
-        --bg: #0f100e; --fg: #e7e4da; --dim: #8f8d85; --line: #2b2c28; --accent: #e3b55b; --on-accent: #0f100e;
+        --bg: #0f100e; --fg: #e7e4da; --dim: #8f8d85; --line: #2b2c28; --accent: #e3b55b; --mark: #e3b55b; --on-accent: #0f100e;
         --mono: "split mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
         color-scheme: dark;
       }
       @media (prefers-color-scheme: light) {
-        :root { --bg: #f5f3ec; --fg: #1c1c1a; --dim: #5c5b55; --line: #d6d3c8; --accent: #87560a; --on-accent: #f5f3ec; color-scheme: light; }
+        :root { --bg: #f5f3ec; --fg: #1c1c1a; --dim: #5c5b55; --line: #d6d3c8; --accent: #87560a; --mark: #b87a14; --on-accent: #f5f3ec; color-scheme: light; }
       }
       * { box-sizing: border-box; }
       body { margin: 0; background: var(--bg); color: var(--fg); font: 400 15px/24px var(--mono); font-variant-ligatures: none; }
@@ -493,7 +495,7 @@ function page(title: string, body: string): string {
       h2 { font-size: 14px; font-weight: 700; color: var(--dim); margin: 24px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
       p { margin: 10px 0; }
       a { color: var(--accent); text-underline-offset: 3px; }
-      .logo { font-weight: 700; }
+      .logo { display: block; height: 50px; margin-bottom: 24px; }
       .dim { color: var(--dim); }
       .b { font-weight: 700; }
       .wrap { overflow-wrap: anywhere; }
@@ -507,7 +509,7 @@ function page(title: string, body: string): string {
   </head>
   <body>
     <main>
-      <div class="logo">${APP_NAME}</div>
+      <svg class="logo" viewBox="0 0 ${WORDMARK.w} ${WORDMARK.h}" role="img" aria-label="${APP_NAME}"><path fill="currentColor" d="${WORDMARK.ink}"/><path fill="var(--mark)" d="${WORDMARK.accent}"/></svg>
 ${body}
     </main>
   </body>

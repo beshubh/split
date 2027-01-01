@@ -14,6 +14,7 @@ export function htmlPage(title: string, main: string, meta: { description?: stri
     <meta name="theme-color" content="#0f100e" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f5f3ec" media="(prefers-color-scheme: light)" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
     <style>
       @font-face { font-family: "split mono"; src: url("/fonts/mono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
       @font-face { font-family: "split mono"; src: url("/fonts/mono-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }

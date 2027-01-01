@@ -730,7 +730,7 @@ export function LoginScreen({ next }: { next: string }) {
       <ThemeBtn class="corner" />
       <main class="scroll" style={{ paddingTop: "calc(var(--safe-top) + 15vh)" }}>
         <div class="wrap">
-          <Logo />
+          <Logo big />
           <p>split expenses with friends.</p>
           <p class="dim">works offline. settles in the fewest payments.</p>
           <IosCode code={normalizeInvite(next.match(/^\/join\/([^/?#]+)/)?.[1] ?? "")} />

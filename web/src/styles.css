@@ -20,6 +20,7 @@
   --line: #2b2c28;
   --key: #66655c; /* key outlines: 3:1 on --bg and --bg2 */
   --accent: #e3b55b;
+  --mark: #e3b55b; /* the amber in the logo */
   --on-accent: #16130b;
   --pos: #6fc68c;
   --neg: #f07f71;
@@ -41,6 +42,7 @@
   --line: #d6d3c8;
   --key: #888372;
   --accent: #87560a;
+  --mark: #b87a14;
   --on-accent: #fff8ea;
   --pos: #1b7139;
   --neg: #b02a1f;
@@ -55,6 +57,7 @@
     --line: #d6d3c8;
     --key: #888372;
     --accent: #87560a;
+    --mark: #b87a14;
     --on-accent: #fff8ea;
     --pos: #1b7139;
     --neg: #b02a1f;
@@ -217,9 +220,6 @@ a {
   font-weight: 700;
   margin: 0;
   padding-left: 8px;
-}
-.top h1.logo {
-  letter-spacing: 0.02em;
 }
 
 /* ---------- keys ----------
@@ -916,21 +916,18 @@ label.f {
   text-align: center;
 }
 /* Box-drawing glyphs in this font span 1.52em top to bottom; at that line height rows join. */
-.ascii,
 .empty > [aria-hidden] {
   line-height: 1.52;
 }
-.ascii {
-  white-space: pre;
-  font-size: 15px;
-  margin: 0;
+.wordmark {
+  display: block;
+  flex: none;
+  height: 25px; /* a quarter of its drawn size, so its edges stay on whole pixels */
+  aspect-ratio: 212 / 100;
 }
-pre.ascii.acc {
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1.52;
-  color: var(--accent);
-  margin-bottom: 16px;
+.wordmark.big {
+  height: 75px;
+  margin-bottom: 24px;
 }
 .notice {
   display: flex;
@@ -1031,19 +1028,7 @@ p {
 
 /* home */
 .top h1.logo {
-  display: flex;
-  align-items: center;
-  gap: 2px;
   padding-left: 4px;
-  color: var(--accent);
-  font-size: 20px;
-}
-.top h1.logo::after {
-  content: "";
-  flex: none;
-  width: 0.55em;
-  height: 1.05em;
-  background: var(--accent);
 }
 .total .l {
   color: var(--dim);
@@ -1742,9 +1727,6 @@ p {
   width: 100%;
   max-width: 480px;
   margin: 0 auto;
-}
-.gate > .ascii.acc {
-  margin-bottom: 12px;
 }
 .gate > .pane {
   padding: 24px 20px 20px;
@@ -2558,30 +2540,11 @@ p {
     gap: 2px;
     padding: 10px 10px 4px 14px;
   }
-  /* A longer status ("offline · 3") takes its room from the logo's cursor, which wraps out of sight. */
   .side .logo {
     flex: 1;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 0 2px;
-    min-width: 0;
     height: 44px;
-    line-height: 44px;
-    overflow: hidden;
-    color: var(--accent);
-    font-size: 20px;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    text-decoration: none;
-  }
-  .side .logo::after {
-    content: "";
-    flex: none;
-    width: 0.55em;
-    height: 1.05em;
-    margin: calc((44px - 1.05em) / 2) 0;
-    background: var(--accent);
   }
   .side .status {
     flex: none;

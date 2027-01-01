@@ -73,7 +73,7 @@ function Gate({ title, children, after }: { title: string; children: ComponentCh
       <ThemeBtn class="corner" />
       <main class="scroll gate-scroll">
         <div class="gate">
-          <Logo />
+          <Logo big />
           <Pane title={title}>{children}</Pane>
           {after}
         </div>

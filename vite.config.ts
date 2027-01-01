@@ -36,7 +36,7 @@ export default defineConfig({
       },
       workbox: {
         // The app shell: everything needed to open with no network.
-        globPatterns: ["**/*.{js,css,html,woff2,png,webmanifest}"],
+        globPatterns: ["**/*.{js,css,html,woff2,png,svg,webmanifest}"],
         navigateFallback: "/index.html",
         // API calls, OAuth redirects (Google's and our own for MCP apps), the MCP endpoint and
         // discovery, and the server-rendered pages always go to the Worker, never index.html.

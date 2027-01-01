@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { APP_NAME } from "../../../shared/constants";
+import { WORDMARK } from "../../../shared/mark";
 import { formatMoney } from "../../../shared/money";
 import { conflicts, formsOpen, net, outboxCount } from "../store/state";
 import { meter } from "./format";
@@ -236,7 +237,7 @@ export function Band(p: { hue?: string; path: string; title: ComponentChildren; 
   );
 }
 
-export function Top(p: { title: ComponentChildren; backTo?: string; right?: ComponentChildren; logo?: boolean }) {
+export function Top(p: { title?: ComponentChildren; backTo?: string; right?: ComponentChildren }) {
   const { backTo } = p;
   return (
     <header class="top">
@@ -245,7 +246,13 @@ export function Top(p: { title: ComponentChildren; backTo?: string; right?: Comp
           {"<"}
         </Btn>
       )}
-      <h1 class={`ell${p.logo ? " logo" : ""}`}>{p.title}</h1>
+      {p.title === undefined ? (
+        <h1 class="logo">
+          <Logo />
+        </h1>
+      ) : (
+        <h1 class="ell">{p.title}</h1>
+      )}
       {p.right}
       <ThemeBtn />
     </header>
@@ -353,13 +360,16 @@ export function Sheet(p: {
   );
 }
 
-const LOGO = ["┌─┐┌─┐┬  ┬┌┬┐", "└─┐├─┘│  │ │ ", "└─┘┴  ┴─┘┴ ┴ "].join("\n");
-
-export function Logo() {
+/** The wordmark (shared/mark.ts). It takes the text colour, and --mark for the l. */
+export function Logo(p: { big?: boolean }) {
   return (
-    <pre class="ascii acc" aria-label={APP_NAME} role="img">
-      {LOGO}
-    </pre>
+    <>
+      <span class="sr">{APP_NAME}</span>
+      <svg class={`wordmark${p.big ? " big" : ""}`} viewBox={`0 0 ${WORDMARK.w} ${WORDMARK.h}`} aria-hidden="true">
+        <path fill="currentColor" d={WORDMARK.ink} />
+        <path fill="var(--mark)" d={WORDMARK.accent} />
+      </svg>
+    </>
   );
 }
 

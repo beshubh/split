@@ -1,7 +1,6 @@
-import { APP_NAME } from "../../../shared/constants";
 import { pendingAdminCount } from "../store/access";
 import { groupView, me } from "../store/state";
-import { Btn, Count, Money, Rule, Status } from "./components";
+import { Btn, Count, Logo, Money, Rule, Status } from "./components";
 import { HomeActions, liveGroups } from "./Home";
 import { groupHue, monogram } from "./look";
 import { linkInstant, route } from "./router";
@@ -51,7 +50,7 @@ export function Side() {
     <nav class="side" aria-label="groups">
       <div class="side-top">
         <a class="logo" href="/" onClick={linkInstant}>
-          <span>{APP_NAME}</span>
+          <Logo />
         </a>
         <Status />
         <Btn href="/me" label="profile and upi">
