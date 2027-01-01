@@ -1,4 +1,4 @@
-import type { Share } from "./api";
+import type { Share } from "../../shared/api";
 
 export interface LedgerEntry {
   deleted_at: number | null;

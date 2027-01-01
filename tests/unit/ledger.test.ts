@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Share } from "../../shared/api";
-import { balances } from "../../shared/balances";
+import { balances } from "../lib/balances";
 import { simplify } from "../../shared/simplify";
 import { split, toShares } from "../../shared/splits";
 

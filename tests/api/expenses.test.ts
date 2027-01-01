@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { Activity, Expense } from "../../shared/api";
-import { balances } from "../../shared/balances";
+import { balances } from "../lib/balances";
 import { uuidv7 } from "../../shared/id";
 import { split, toShares } from "../../shared/splits";
 import { addExpense, addName, expenseBody, joinGroup, newGroup, syncAll, user } from "./helpers";

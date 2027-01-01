@@ -1,5 +1,5 @@
 import { Fragment } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { APP_NAME, POPULAR_CURRENCIES } from "../../../shared/constants";
 import { currencySymbol } from "../../../shared/currencies";
 import { CurrencyPicker } from "./CurrencyPicker";
@@ -13,11 +13,13 @@ import { dayLabel } from "./format";
 import { groupHue, monogram, names } from "./look";
 import { canPrompt, installHint, openInstall, promptInstall } from "./install";
 import { holdKeyboard } from "./keyboard";
+import { FriendList } from "./Friends";
 import { desk, wide } from "./layout";
-import { link, navigate, scrollRef } from "./router";
+import { link, navigate, route, scrollRef } from "./router";
 
+/** When an entry here last changed: as the server said, or later if we've changed one since. */
 const lastTouched = (gid: string, fallback: number) => {
-  let t = fallback;
+  let t = groups.value[gid]?.touched_at ?? fallback;
   for (const e of expenses.value[gid] ?? []) if (e.updated_at > t) t = e.updated_at;
   return t;
 };
@@ -271,9 +273,15 @@ export function Home() {
   return wide.value ? <WideHome /> : <PhoneHome />;
 }
 
-/** Phones have no sidebar, so here home is the list of groups. */
+/** Phones have no sidebar, so here home is the list of groups, or of friends. */
 function PhoneHome() {
   const live = liveGroups();
+  const r = route.value;
+  // Kept while another screen is on top, so going back finds the same list.
+  const tab = useRef<"groups" | "friends">("groups");
+  if (r.s === "home") tab.current = "groups";
+  else if (r.s === "friends" && !r.id) tab.current = "friends";
+  const friends = tab.current === "friends" && live.length > 0;
   return (
     <div class="screen home">
       <Top
@@ -296,14 +304,32 @@ function PhoneHome() {
       />
       <main class="scroll" ref={scrollRef}>
         <Totals />
-        {live.length > 0 && <Rule label="your groups" />}
-        <div class="grps">
-          {live.map((g) => (
-            <GroupRow key={g.id} gid={g.id} />
-          ))}
-        </div>
+        {live.length > 0 && (
+          <nav class="tabs" aria-label="list">
+            {(["groups", "friends"] as const).map((t) => (
+              <button
+                type="button"
+                key={t}
+                class={`pick${tab.current === t ? " on" : ""}`}
+                aria-current={tab.current === t ? "page" : undefined}
+                onClick={() => navigate(t === "groups" ? "/" : "/friends", { replace: true, instant: true })}
+              >
+                {t}
+              </button>
+            ))}
+          </nav>
+        )}
+        {friends ? (
+          <FriendList />
+        ) : (
+          <div class="grps">
+            {live.map((g) => (
+              <GroupRow key={g.id} gid={g.id} />
+            ))}
+          </div>
+        )}
         {live.length === 0 && <NoGroups />}
-        <HomeEnd />
+        {!friends && <HomeEnd />}
       </main>
       <nav class="bar-bottom" aria-label="actions">
         <HomeActions />

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatMoney } from "../../../shared/money";
-import { formsOpen, type GroupView, type LocalExpense, memberName } from "../store/state";
+import { formsOpen, type GroupView, type LocalExpense, memberName, net } from "../store/state";
+import { older } from "../store/window";
 import { Band, Btn, Empty, Money, Pane, Rule, Status, Top } from "./components";
 import { dayLabel } from "./format";
 import { holdKeyboard } from "./keyboard";
@@ -171,6 +172,39 @@ function Ledger({ v, scroller }: { v: GroupView; scroller: HTMLElement | null })
   );
 }
 
+/** Below the loaded entries: fetches older ones before the end is reached. */
+function Older({ gid, scroller, n }: { gid: string; scroller: HTMLElement | null; n: number }) {
+  const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
+  const online = net.value !== "offline";
+  useEffect(() => setState("idle"), [online]);
+  useEffect(() => {
+    if (!scroller || state !== "idle") return;
+    let live = true;
+    const look = () => {
+      // Screens under the one showing keep their size but aren't being read.
+      if (scroller.closest("[inert]") || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 1500) return;
+      scroller.removeEventListener("scroll", look);
+      setState("loading");
+      void older(gid).then((r) => setState(r === "ok" ? "idle" : "failed"));
+    };
+    scroller.addEventListener("scroll", look, { passive: true });
+    // After this render's rows are in place.
+    const raf = requestAnimationFrame(() => live && look());
+    return () => {
+      live = false;
+      cancelAnimationFrame(raf);
+      scroller.removeEventListener("scroll", look);
+    };
+  }, [gid, scroller, state, n]);
+  if (state !== "failed") return <p class="dim older">loading older entries…</p>;
+  return (
+    <p class="dim older">
+      {navigator.onLine ? "couldn't load older entries. " : "older entries need a connection. "}
+      <Btn onClick={() => setState("idle")}>try again</Btn>
+    </p>
+  );
+}
+
 /**
  * Desktop: the third column of a group, balances and the suggested payments. A suggestion opens
  * its payment sheet over this screen. (Who's in the group and the invite stay in the band.)
@@ -268,13 +302,14 @@ export function GroupScreen({ gid }: { gid: string }) {
           </div>
         </Band>
         {v.group.archived_at !== null && <p class="dim">archived. still editable; unarchive it under people + invite.</p>}
-        {v.entries.length === 0 ? (
+        {v.entries.length === 0 && !v.more ? (
           <Empty art={"   .--------.\n   | ------ |\n   | ------ |\n   '--------'"}>
             nothing here yet.{"\n"}add the first expense.
           </Empty>
         ) : (
           <Ledger v={v} scroller={scroller} />
         )}
+        {v.more && <Older gid={gid} scroller={scroller} n={v.entries.length} />}
       </main>
       <nav class="bar-bottom" aria-label="actions">
         <Btn

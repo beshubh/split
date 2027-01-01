@@ -4,6 +4,7 @@ import type { AccessApproveResponse, AccessLink, AccessRequestsResponse, Allowli
 import { ACTIVITY_PAGE, LIMITS, SESSION_COOKIE } from "../shared/constants";
 import { isUuid, uuidv7 } from "../shared/id";
 import { normalizeInvite } from "../shared/invite";
+import { type LedgerKey, parseLedgerKey } from "../shared/replica";
 import * as rules from "../shared/rules";
 import { adminEmails, isAdmin } from "./access";
 import { auth } from "./auth";
@@ -231,7 +232,9 @@ app.post("/sync", async (c) => {
     for (const [k, v] of Object.entries(raw)) if (isUuid(k) && rules.isMinor(v)) since[k] = v;
   }
   const user = c.get("user");
-  const res = await db.sync(c.env.DB, user.id, since);
+  const waiting = Array.isArray(body.waiting) ? body.waiting.filter((x) => isUuid(x)) : [];
+  // App copies from before paged history send no `v` and get the whole history, as they expect.
+  const res = body.v === 2 ? await db.syncWindow(c.env.DB, user.id, since, waiting, Date.now()) : await db.sync(c.env.DB, user.id, since);
   // Assembled by hand: the expense JSON comes from SQLite and is passed through untouched.
   const out = `{"me":${JSON.stringify(user)},"groups":[${res.groupsJson.join(",")}],"gone":${JSON.stringify(res.gone)},"more":${res.more}}`;
   return c.body(out, 200, { "Content-Type": "application/json" });
@@ -508,6 +511,34 @@ app.delete("/expenses/:id", async (c) => {
   return c.json(deleted);
 });
 
+function beforeParam(c: C): LedgerKey | null {
+  const q = c.req.query("before");
+  if (!q) return null;
+  const k = parseLedgerKey(q);
+  if (!k) throw badRequest("before must be the key a page returned");
+  return k;
+}
+
+const rawJson = (c: C, out: string) => c.body(out, 200, { "Content-Type": "application/json" });
+
+app.get("/groups/:id/expenses", async (c) => {
+  const p = await db.ledgerPage(c.env.DB, uuidParam(c.req.param("id")), c.get("user").id, beforeParam(c));
+  if (!p) throw notFound("no such group");
+  return rawJson(c, `{"expenses":${p.json},"floor":${JSON.stringify(p.floor)},"version":${p.version}}`);
+});
+
+app.get("/expenses/:id", async (c) => {
+  const e = await db.expenseById(c.env.DB, uuidParam(c.req.param("id")));
+  if (!e || !(await db.groupForUser(c.env.DB, e.group_id, c.get("user").id))) throw notFound("no such expense");
+  return c.json(e);
+});
+
+app.get("/friends/:id/expenses", async (c) => {
+  const p = await db.friendExpenses(c.env.DB, c.get("user").id, uuidParam(c.req.param("id")), beforeParam(c));
+  if (!p) throw notFound("you don't share a group with them");
+  return rawJson(c, `{"expenses":[${p.json.join(",")}],"next":${JSON.stringify(p.next)}}`);
+});
+
 app.get("/groups/:id/activity", async (c) => {
   const g = await visibleGroup(c, c.req.param("id"));
   const q = c.req.query("before");
@@ -529,8 +560,14 @@ root.route("/api", app);
 root.route("/", oauth);
 root.route("/mcp", mcp);
 
-async function scheduled(_controller: ScheduledController, env: CloudflareBindings, ctx: ExecutionContext) {
+/** Each 15-minute run fills or checks a few groups' balances; checks only run at night (UTC 20:00 to midnight). */
+const BALANCE_RUN = { maxGroups: 20, maxRows: 200_000, everyMs: 20 * 3600_000 };
+
+async function scheduled(controller: ScheduledController, env: CloudflareBindings, ctx: ExecutionContext) {
+  const now = controller.scheduledTime;
   ctx.waitUntil(flushEmailQueue(env, Date.now()).catch((e: unknown) => console.error("email: flush failed", e)));
+  const recheck = new Date(now).getUTCHours() >= 20;
+  ctx.waitUntil(db.checkBalances(env.DB, now, { ...BALANCE_RUN, recheck }).catch((e: unknown) => console.error("balances: check failed", e)));
 }
 
 export default { fetch: root.fetch, scheduled } satisfies ExportedHandler<CloudflareBindings>;

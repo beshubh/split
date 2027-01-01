@@ -4,6 +4,7 @@ import type { Op, OutboxEntry } from "./ops";
 import { kick } from "./outbox";
 import { markPending } from "./pending";
 import { persist } from "./persist";
+import { serial, unsaved } from "./serial";
 import { me, memoryOnly, outboxCount, say } from "./state";
 
 /** Ops that edit one expense, and so can be folded into an earlier unsent op on it. */
@@ -26,7 +27,8 @@ function merge(prev: OutboxEntry, next: Op): OutboxEntry | "drop" | null {
   return null;
 }
 
-async function enqueue(tx: RW, op: Op) {
+/** Queues an op, or folds it into an unsent one. False if the two cancelled out: made, then deleted. */
+async function enqueue(tx: RW, op: Op): Promise<boolean> {
   const box = tx.objectStore("outbox");
   const eid = eidOf(op);
   if (eid) {
@@ -36,11 +38,11 @@ async function enqueue(tx: RW, op: Op) {
         const m = merge(cursor.value, op);
         if (m === "drop") {
           await cursor.delete();
-          return;
+          return false;
         }
         if (m) {
           await cursor.update(m);
-          return;
+          return true;
         }
         break;
       }
@@ -48,39 +50,45 @@ async function enqueue(tx: RW, op: Op) {
     }
   }
   await box.add({ op, attempts: 0, created_at: Date.now() });
+  return true;
 }
 
-let chain: Promise<unknown> = Promise.resolve();
 let inFlight = 0;
 
-/** Resolves once every change made so far is in IndexedDB (and its outbox entry queued). */
-export const settled = () => chain.then(() => undefined);
+export { settled } from "./serial";
 
-export function commit(change: Change, op: Op | null, opts: { me?: boolean } = {}) {
+/** Shows a change at once, then stores it and queues `op` for the server. Resolves once stored. */
+export function commit(change: Change, op: Op | null, opts: { me?: boolean } = {}): Promise<void> {
   apply(change);
-  if (memoryOnly.on) return chain;
+  if (memoryOnly.on) return Promise.resolve();
+  unsaved.push(change);
   if (op) {
     markPending(op);
     inFlight++;
     if (outboxCount.value < inFlight) outboxCount.value = inFlight;
   }
-  // Transactions are chained so writes land in the order the person made them.
-  chain = chain
-    .then(async () => {
+  return serial(async () => {
+    try {
       const tx = await rw();
       await persist(tx, change);
-      if (op) await enqueue(tx, op);
+      const eid = op && eidOf(op);
+      if (op && !(await enqueue(tx, op)) && eid && "gid" in op) {
+        const gone: Change = { forget: [{ gid: op.gid, eid }] };
+        await persist(tx, gone);
+        apply(gone);
+      }
       if (opts.me && me.value) await tx.objectStore("meta").put(me.value, "me");
       const n = await tx.objectStore("outbox").count();
       await tx.done;
       if (op) inFlight = Math.max(0, inFlight - 1);
       outboxCount.value = Math.max(n, inFlight);
-    })
-    .then(kick)
-    .catch((e: unknown) => {
+      kick();
+    } catch (e) {
       if (op) inFlight = Math.max(0, inFlight - 1);
       console.error(e);
       say("couldn't save on this device. is storage full?", 6000);
-    });
-  return chain;
+    } finally {
+      unsaved.splice(unsaved.indexOf(change), 1);
+    }
+  });
 }

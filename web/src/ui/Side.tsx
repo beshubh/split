@@ -41,9 +41,9 @@ export function Side() {
   const r = route.value;
   const at = "gid" in r ? r.gid : null;
   const live = liveGroups();
-  const nav = (to: "home" | "admin") => ({
+  const nav = (to: "home" | "friends" | "admin") => ({
     class: `nav${r.s === to ? " on" : ""}`,
-    href: to === "home" ? "/" : "/admin",
+    href: to === "home" ? "/" : `/${to}`,
     onClick: linkInstant,
     "aria-current": r.s === to ? ("page" as const) : undefined,
   });
@@ -59,6 +59,7 @@ export function Side() {
         </Btn>
       </div>
       <a {...nav("home")}>home</a>
+      <a {...nav("friends")}>friends</a>
       {live.length > 0 && <Rule label="your groups" />}
       <div class="side-list">
         {live.map((g) => (

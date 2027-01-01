@@ -9,6 +9,7 @@ import { settlementShares, toShares } from "../../../shared/splits";
 import { addExpense, deleteExpense, editExpense, type ExpenseDraft, findExpense, today } from "../store/actions";
 import { fxLatest, ratesFor } from "../store/fx";
 import { groupView, type GroupView, memberName } from "../store/state";
+import { openExpense } from "../store/window";
 import { Btn, Field, Pane, Sheet } from "./components";
 import { CurrencyPicker } from "./CurrencyPicker";
 import { dayLabel, guessCategory } from "./format";
@@ -111,7 +112,29 @@ function initialState(v: GroupView, eid: string | null): SheetInit {
 export function ExpenseSheet({ gid, eid }: { gid: string; eid: string | null }) {
   const v = groupView(gid).value;
   if (!v) return null;
-  return <ExpenseForm v={v} eid={eid} />;
+  return eid ? <ExistingExpense v={v} eid={eid} /> : <ExpenseForm v={v} eid={null} />;
+}
+
+const SAY = {
+  loading: "loading this expense…",
+  offline: "this expense isn't on this device yet. it needs a connection the first time.",
+  deleted: "this was deleted. it no longer counts toward balances.",
+  missing: "this expense isn't here.",
+};
+
+/** An entry may be older than what's loaded: fetch it, and keep it here while the form is open. */
+function ExistingExpense({ v, eid }: { v: GroupView; eid: string }) {
+  const gid = v.group.id;
+  const [state, setState] = useState<keyof typeof SAY | "ready">(findExpense(gid, eid) ? "ready" : "loading");
+  useEffect(() => void openExpense(gid, eid).then((s) => setState((was) => (was === "ready" ? was : s))), [gid, eid]);
+  if (state === "ready") return <ExpenseForm v={v} eid={eid} />;
+  return (
+    <Sheet title="expense" parent={`/g/${gid}`}>
+      <p class="dim">
+        {SAY[state]}
+      </p>
+    </Sheet>
+  );
 }
 
 type Part = "payer" | "split" | "date" | "cur" | "fx";

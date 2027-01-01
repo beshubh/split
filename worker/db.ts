@@ -9,20 +9,27 @@
  *   4. Activity.
  *   5. Email notifications for the people it concerns (email_queue), so a rejected or replayed
  *      mutation never queues one.
+ *
+ * Balances (members.balance) are stored. Shares change only through shareStmts, which moves the
+ * balances in the same batch and aborts it unless the group still adds up to zero.
  */
 import type { AccessRequest, AccessRequestStatus, Activity, AllowedEmail, AppUser, Expense, ExpenseKind, ExpenseWrite, Group, InvitePreview, Me, MePatch, Member, OAuthGrant, OAuthScope, Share } from "../shared/api";
-import { ACTIVITY_PAGE, LIMITS, SYNC_GROUPS_PER_RESPONSE, SYNC_PAGE } from "../shared/constants";
+import { ACTIVITY_PAGE, FRIEND_SCAN, LEDGER_HEAD, LEDGER_PAGE, LIMITS, SYNC_DIFF_MAX, SYNC_GROUPS_PER_RESPONSE, SYNC_PAGE } from "../shared/constants";
 import { uuidv7 } from "../shared/id";
+import type { LedgerKey } from "../shared/replica";
 
 type DB = D1Database;
 type Stmt = D1PreparedStatement;
+
+/** The batch was aborted because the group's balances wouldn't add up to zero (see shareStmts). */
+const unbalanced = (e: unknown) => /constraint failed: mutations\.balanced/i.test(String(e));
 
 /** Runs a guarded write batch. Returns null when a constraint (guard, duplicate id) rejected it. */
 async function guarded(db: DB, stmts: Stmt[]): Promise<D1Result[] | null> {
   try {
     return await db.batch(stmts);
   } catch (e) {
-    if (/constraint failed/i.test(String(e))) return null;
+    if (/constraint failed/i.test(String(e)) && !unbalanced(e)) return null;
     throw e;
   }
 }
@@ -31,6 +38,144 @@ const mutationStmt = (db: DB, id: string, userId: string, guardSql: string, guar
   db
     .prepare(`INSERT INTO mutations (id, user_id, guard, created_at) VALUES (?1, ?2, (${guardSql}), ?3)`)
     .bind(id, userId, now, ...guardArgs);
+
+/** The only statement that changes members.balance: adds `v` to member `id` for each row `deltas` selects. */
+const addBalancesStmt = (db: DB, deltas: string, args: unknown[]) =>
+  db.prepare(`UPDATE members SET balance = balance + d.v FROM (${deltas}) d WHERE members.id = d.id`).bind(...args);
+
+const EXPENSE_EFFECT = (sign: 1 | -1) => `SELECT member_id AS id, ${sign} * (paid - owed) AS v FROM expense_shares WHERE expense_id = ?1`;
+
+/**
+ * The only way an expense's shares change, so balances can't be left behind: takes the old shares
+ * off the balances, replaces them, adds the new ones, then aborts the whole batch (NULL into a NOT
+ * NULL column, like the guard) unless the group still adds up to zero.
+ *   create: was "new". update: was "live". delete: shares null (the rows stay, readers skip them).
+ */
+function shareStmts(db: DB, a: { mutationId: string; groupId: string; expenseId: string; was: "new" | "live"; shares: Share[] | null }): Stmt[] {
+  const stmts: Stmt[] = [];
+  if (a.was === "live") stmts.push(addBalancesStmt(db, EXPENSE_EFFECT(-1), [a.expenseId]));
+  if (a.shares) {
+    if (a.was === "live") stmts.push(db.prepare(`DELETE FROM expense_shares WHERE expense_id = ?1`).bind(a.expenseId));
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO expense_shares (expense_id, member_id, group_id, paid, owed)
+           SELECT ?1, value ->> 'member_id', ?2, value ->> 'paid', value ->> 'owed' FROM json_each(?3)`,
+        )
+        .bind(a.expenseId, a.groupId, JSON.stringify(a.shares)),
+      addBalancesStmt(db, EXPENSE_EFFECT(1), [a.expenseId]),
+    );
+  }
+  stmts.push(
+    db
+      .prepare(`UPDATE mutations SET balanced = (SELECT CASE WHEN SUM(balance) = 0 THEN 1 END FROM members WHERE group_id = ?2) WHERE id = ?1`)
+      .bind(a.mutationId, a.groupId),
+  );
+  return stmts;
+}
+
+/**
+ * Runs an expense write. If it would leave the group unbalanced, nothing is saved: the group's
+ * balances are recomputed from its history and the write tried once more, under the same check.
+ * Still unbalanced means the write itself is wrong, and it throws.
+ */
+async function guardedExpense(db: DB, groupId: string, stmts: Stmt[], now: number): Promise<D1Result[] | null> {
+  try {
+    return await guarded(db, stmts);
+  } catch (e) {
+    if (!unbalanced(e)) throw e;
+    console.error("balances: write refused, the group doesn't add up to zero; recomputing", { groupId });
+    await checkGroup(db, groupId, now);
+    return guarded(db, stmts);
+  }
+}
+
+/**
+ * Compares one group's stored balances with its full history and corrects them. One pass over that
+ * group only. The correction applies only if the group hasn't changed since it was read (`done` is
+ * false then: try again), and raises the version so devices pick it up, except on the first fill.
+ */
+async function checkGroup(db: DB, groupId: string, now: number): Promise<{ done: boolean; drifted: number; rows: number }> {
+  const [g, ms, sums] = await db.batch([
+    db.prepare(`SELECT version, balance_version FROM groups WHERE id = ?1`).bind(groupId),
+    db.prepare(`SELECT id, balance FROM members WHERE group_id = ?1`).bind(groupId),
+    db
+      .prepare(
+        `SELECT s.member_id AS id, SUM(s.paid - s.owed) AS v FROM expenses e JOIN expense_shares s ON s.expense_id = e.id
+          WHERE e.group_id = ?1 AND e.deleted_at IS NULL GROUP BY s.member_id`,
+      )
+      .bind(groupId),
+  ]);
+  const group = g!.results[0] as { version: number; balance_version: number | null } | undefined;
+  const rows = [g, ms, sums].reduce((n, r) => n + (r!.meta.rows_read ?? 0), 0);
+  if (!group) return { done: true, drifted: 0, rows };
+  const actual = new Map((sums!.results as { id: string; v: number }[]).map((r) => [r.id, r.v]));
+  const off = (ms!.results as { id: string; balance: number }[])
+    .map((m) => ({ id: m.id, v: (actual.get(m.id) ?? 0) - m.balance }))
+    .filter((d) => d.v !== 0);
+  const total = [...actual.values()].reduce((a, b) => a + b, 0);
+  if (total !== 0) console.error("balances: a group's own history doesn't add up to zero", { groupId, total });
+  const drifted = group.balance_version === null ? 0 : off.length;
+  const stmts: Stmt[] = [];
+  if (off.length) {
+    stmts.push(
+      addBalancesStmt(db, `SELECT value ->> 'id' AS id, value ->> 'v' AS v FROM json_each(?1) WHERE (SELECT version FROM groups WHERE id = ?2) = ?3`, [
+        JSON.stringify(off),
+        groupId,
+        group.version,
+      ]),
+    );
+  }
+  stmts.push(
+    db
+      .prepare(`UPDATE groups SET version = version + ?3, balance_version = version + ?3, balances_checked_at = ?4 WHERE id = ?1 AND version = ?2`)
+      .bind(groupId, group.version, drifted ? 1 : 0, now),
+  );
+  const res = await db.batch(stmts);
+  const done = res[res.length - 1]!.meta.changes > 0;
+  if (done && drifted) console.error("balances: drift corrected", { groupId, members: drifted });
+  return { done, drifted: done ? drifted : 0, rows };
+}
+
+/** Fills groups that never had stored balances. Readers call this before trusting members.balance. */
+export async function fillGroups(db: DB, groupIds: string[], now: number) {
+  for (const id of groupIds) {
+    for (let attempt = 0; !(await checkGroup(db, id, now)).done; attempt++) {
+      if (attempt === 4) throw new Error(`balances: group ${id} kept changing while it was being filled`);
+    }
+  }
+}
+
+export const unfilled = (rows: { id: string; balance_version: number | null }[]) => rows.filter((g) => g.balance_version === null).map((g) => g.id);
+
+/**
+ * One bounded run of upkeep: fills groups not filled yet, then (`recheck`) compares groups that
+ * changed since their last check, the longest unchecked first and each at most once per `everyMs`.
+ * Goes group by group and stops after `maxGroups` or `maxRows` rows read; the rest wait for the next run.
+ */
+export async function checkBalances(db: DB, now: number, o: { maxGroups: number; maxRows: number; recheck: boolean; everyMs: number }) {
+  const fresh = await db.prepare(`SELECT id FROM groups WHERE balance_version IS NULL LIMIT ?1`).bind(o.maxGroups).run<{ id: string }>();
+  const ids = fresh.results.map((g) => g.id);
+  if (o.recheck && ids.length < o.maxGroups) {
+    const stale = await db
+      .prepare(
+        `SELECT id FROM groups WHERE balance_version < version AND (balances_checked_at IS NULL OR balances_checked_at <= ?1)
+          ORDER BY balances_checked_at LIMIT ?2`,
+      )
+      .bind(now - o.everyMs, o.maxGroups - ids.length)
+      .run<{ id: string }>();
+    ids.push(...stale.results.map((g) => g.id));
+  }
+  const out = { groups: 0, drifted: 0, rows: 0 };
+  for (const id of ids) {
+    if (out.rows >= o.maxRows) break;
+    const r = await checkGroup(db, id, now);
+    out.rows += r.rows;
+    out.drifted += r.drifted;
+    if (r.done) out.groups++;
+  }
+  return out;
+}
 
 const bumpStmt = (db: DB, groupId: string) => db.prepare(`UPDATE groups SET version = version + 1 WHERE id = ?1`).bind(groupId);
 
@@ -377,7 +522,7 @@ export async function createGroup(
   const res = await guarded(db, [
     mutationStmt(db, a.mutationId, a.userId, `SELECT 1 FROM users WHERE id = ?2`, [], now),
     db
-      .prepare(`INSERT INTO groups (id, name, currency, invite_code, version, created_by, created_at) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6)`)
+      .prepare(`INSERT INTO groups (id, name, currency, invite_code, version, created_by, created_at, balance_version) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, 1)`)
       .bind(a.groupId, a.name, a.currency, a.inviteCode, a.userId, now),
     db
       .prepare(`INSERT INTO members (id, group_id, user_id, name, created_at) VALUES (?1, ?2, ?3, ?4, ?5)`)
@@ -478,7 +623,7 @@ export async function memberByUser(db: DB, userId: string, groupId: string): Pro
 export async function memberById(db: DB, memberId: string, groupId: string): Promise<Member | null> {
   return db
     .prepare(
-      `SELECT m.id, m.group_id, m.user_id, m.name, u.upi_id, m.created_at, m.removed_at
+      `SELECT m.id, m.group_id, m.user_id, m.name, u.upi_id, m.created_at, m.removed_at, m.balance
          FROM members m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?1 AND m.group_id = ?2`,
     )
     .bind(memberId, groupId)
@@ -486,30 +631,24 @@ export async function memberById(db: DB, memberId: string, groupId: string): Pro
 }
 
 export async function memberBalance(db: DB, memberId: string): Promise<number> {
-  const v = await db
-    .prepare(
-      `SELECT COALESCE(SUM(s.paid - s.owed), 0) AS b FROM expense_shares s JOIN expenses e ON e.id = s.expense_id
-        WHERE s.member_id = ?1 AND e.deleted_at IS NULL`,
-    )
-    .bind(memberId)
-    .first<number>("b");
-  return v ?? 0;
+  return (await db.prepare(`SELECT balance FROM members WHERE id = ?1`).bind(memberId).first<number>("balance")) ?? 0;
 }
 
 export async function memberInGroup(db: DB, memberId: string, groupId: string): Promise<{ removed_at: number | null } | null> {
   return db.prepare(`SELECT removed_at FROM members WHERE id = ?1 AND group_id = ?2`).bind(memberId, groupId).first();
 }
 
-/** Removes a member, only while the caller is a member and the target's balance is exactly zero. */
+/** Removes a member, only while the caller is a member and the target's (filled) balance is exactly zero. */
 export async function removeMember(
   db: DB,
   a: { mutationId: string; userId: string; groupId: string; byMemberId: string; memberId: string; activityId: string },
   now: number,
 ): Promise<boolean> {
+  const unfilledNow = await db.prepare(`SELECT id, balance_version FROM groups WHERE id = ?1`).bind(a.groupId).run<{ id: string; balance_version: number | null }>();
+  await fillGroups(db, unfilled(unfilledNow.results), now);
   const guard = `${IS_MEMBER}
-      AND EXISTS (SELECT 1 FROM members WHERE id = ?5 AND group_id = ?4 AND removed_at IS NULL)
-      AND (SELECT COALESCE(SUM(s.paid - s.owed), 0) FROM expense_shares s JOIN expenses e ON e.id = s.expense_id
-            WHERE s.member_id = ?5 AND e.deleted_at IS NULL) = 0`;
+      AND EXISTS (SELECT 1 FROM members x JOIN groups g ON g.id = x.group_id
+                   WHERE x.id = ?5 AND x.group_id = ?4 AND x.removed_at IS NULL AND x.balance = 0 AND g.balance_version IS NOT NULL)`;
   return (
     (await guarded(db, [
       mutationStmt(db, a.mutationId, a.userId, guard, [a.groupId, a.memberId], now),
@@ -659,14 +798,6 @@ export async function writeContext(
   return ctx;
 }
 
-const sharesStmt = (db: DB, expenseId: string, groupId: string, shares: Share[]) =>
-  db
-    .prepare(
-      `INSERT INTO expense_shares (expense_id, member_id, group_id, paid, owed)
-       SELECT ?1, value ->> 'member_id', ?2, value ->> 'paid', value ->> 'owed' FROM json_each(?3)`,
-    )
-    .bind(expenseId, groupId, JSON.stringify(shares));
-
 type Summarised = Pick<Expense, "description" | "amount" | "category" | "spent_on" | "kind" | "shares"> & Partial<Pick<Expense, "orig_currency" | "orig_amount" | "fx_rate">>;
 const summary = (e: Summarised) => ({
   kind: e.kind,
@@ -685,7 +816,7 @@ const EXPENSE_GUARD = `SELECT 1 FROM expenses e JOIN members m ON m.group_id = e
 
 /** Returns the stored expense, or null if a guard or constraint rejected the batch. */
 export async function createExpense(db: DB, userId: string, groupId: string, me: string, w: ExpenseWrite, activityId: string, now: number) {
-  const res = await guarded(db, [
+  const res = await guardedExpense(db, groupId, [
     mutationStmt(db, w.mutation_id, userId, IS_MEMBER, [groupId], now),
     bumpStmt(db, groupId),
     db
@@ -695,17 +826,17 @@ export async function createExpense(db: DB, userId: string, groupId: string, me:
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?11, version, ?12, ?13, ?14 FROM groups WHERE id = ?2`,
       )
       .bind(w.id, groupId, w.kind, w.description, w.category, w.amount, w.spent_on, w.split_mode, w.split_input, me, now, ...fxArgs(w)),
-    sharesStmt(db, w.id, groupId, w.shares),
+    ...shareStmts(db, { mutationId: w.mutation_id, groupId, expenseId: w.id, was: "new", shares: w.shares }),
     activityStmt(db, activityId, groupId, me, `${w.kind}.create`, { expense_id: w.id, after: summary(w) }, now),
     expenseEmailStmt(db, userId, groupId, me, w, now),
     expenseStmt(db, w.id),
-  ]);
+  ], now);
   return res ? toExpense(res[res.length - 1]!.results[0] as ExpenseRow) : null;
 }
 
 export async function updateExpense(db: DB, userId: string, me: string, before: Expense, w: ExpenseWrite & { base_version: number }, activityId: string, now: number) {
   const g = before.group_id;
-  const res = await guarded(db, [
+  const res = await guardedExpense(db, g, [
     mutationStmt(db, w.mutation_id, userId, EXPENSE_GUARD, [w.id, w.base_version], now),
     bumpStmt(db, g),
     db
@@ -716,26 +847,26 @@ export async function updateExpense(db: DB, userId: string, me: string, before: 
           WHERE id = ?1`,
       )
       .bind(w.id, w.kind, w.description, w.category, w.amount, w.spent_on, w.split_mode, w.split_input, me, now, g, ...fxArgs(w)),
-    db.prepare(`DELETE FROM expense_shares WHERE expense_id = ?1`).bind(w.id),
-    sharesStmt(db, w.id, g, w.shares),
+    ...shareStmts(db, { mutationId: w.mutation_id, groupId: g, expenseId: w.id, was: "live", shares: w.shares }),
     activityStmt(db, activityId, g, me, `${w.kind}.update`, { expense_id: w.id, before: summary(before), after: summary(w) }, now),
     expenseStmt(db, w.id),
-  ]);
+  ], now);
   return res ? toExpense(res[res.length - 1]!.results[0] as ExpenseRow) : null;
 }
 
 /** Soft delete. Shares stay; readers filter on deleted_at. */
 export async function deleteExpense(db: DB, userId: string, me: string, before: Expense, mutationId: string, baseVersion: number, activityId: string, now: number) {
   const g = before.group_id;
-  const res = await guarded(db, [
+  const res = await guardedExpense(db, g, [
     mutationStmt(db, mutationId, userId, EXPENSE_GUARD, [before.id, baseVersion], now),
     bumpStmt(db, g),
     db
       .prepare(`UPDATE expenses SET deleted_at = ?2, updated_by = ?3, updated_at = ?2, version = (SELECT version FROM groups WHERE id = ?4) WHERE id = ?1`)
       .bind(before.id, now, me, g),
+    ...shareStmts(db, { mutationId, groupId: g, expenseId: before.id, was: "live", shares: null }),
     activityStmt(db, activityId, g, me, `${before.kind}.delete`, { expense_id: before.id, before: summary(before) }, now),
     expenseStmt(db, before.id),
-  ]);
+  ], now);
   return res ? toExpense(res[res.length - 1]!.results[0] as ExpenseRow) : null;
 }
 
@@ -931,7 +1062,7 @@ const EXPENSE_JSON = `json_object('id', e.id, 'group_id', e.group_id, 'kind', e.
                     FROM expense_shares s WHERE s.expense_id = e.id)))`;
 
 const MEMBERS_JSON = `SELECT json_group_array(json_object('id', m.id, 'group_id', m.group_id, 'user_id', m.user_id,
-    'name', m.name, 'upi_id', u.upi_id, 'created_at', m.created_at, 'removed_at', m.removed_at)) AS j
+    'name', m.name, 'upi_id', u.upi_id, 'created_at', m.created_at, 'removed_at', m.removed_at, 'balance', m.balance)) AS j
   FROM members m LEFT JOIN users u ON u.id = m.user_id WHERE m.group_id = ?1`;
 
 const EXPENSES_PAGE_JSON = `SELECT json_group_array(json(obj) ORDER BY version) AS j, max(version) AS last,
@@ -975,6 +1106,159 @@ export async function sync(db: DB, userId: string, since: Record<string, number>
     return `{"group":${JSON.stringify(g)},"members":${members},"expenses":${page.j},"cursor":${cursor}}`;
   });
   return { groupsJson, gone, more };
+}
+
+const KEY_SQL = `e.spent_on || '_' || printf('%015d', e.created_at) || '_' || e.id`;
+/** Both use idx_expenses_ledger: newest first, from anywhere. */
+const LEDGER_ORDER = `e.spent_on DESC, e.created_at DESC, e.id DESC`;
+const OLDER_THAN = (n: number) => `(e.spent_on, e.created_at, e.id) < (?${n}, ?${n + 1}, ?${n + 2})`;
+/** After every real entry: "older than this" is the whole ledger. */
+const TOP: LedgerKey = { spent_on: "~", created_at: 0, id: "" };
+
+/** `limit` entries older than `before`, as JSON, with the key to continue from ("" at the end). */
+const ledgerPageStmt = (db: DB, groupId: string, before: LedgerKey, limit: number) =>
+  db
+    .prepare(
+      `SELECT json_group_array(json(obj)) AS j,
+              CASE WHEN EXISTS (SELECT 1 FROM expenses e WHERE e.group_id = ?1 AND e.deleted_at IS NULL AND ${OLDER_THAN(2)}
+                                 ORDER BY ${LEDGER_ORDER} LIMIT 1 OFFSET ?5) THEN min(k) ELSE '' END AS floor
+         FROM (SELECT ${KEY_SQL} AS k, ${EXPENSE_JSON} AS obj FROM expenses e
+                WHERE e.group_id = ?1 AND e.deleted_at IS NULL AND ${OLDER_THAN(2)}
+                ORDER BY ${LEDGER_ORDER} LIMIT ?5)`,
+    )
+    .bind(groupId, before.spent_on, before.created_at, before.id, limit);
+
+/** One page of a group's ledger, with the version it was read at. Null if the caller isn't in the group. */
+export async function ledgerPage(db: DB, groupId: string, userId: string, before: LedgerKey | null): Promise<{ json: string; floor: string; version: number } | null> {
+  const [g, page] = await db.batch([
+    db
+      .prepare(`SELECT g.version FROM groups g JOIN members m ON m.group_id = g.id WHERE g.id = ?1 AND m.user_id = ?2 AND m.removed_at IS NULL`)
+      .bind(groupId, userId),
+    ledgerPageStmt(db, groupId, before ?? TOP, LEDGER_PAGE),
+  ]);
+  const version = (g!.results[0] as { version: number } | undefined)?.version;
+  if (version === undefined) return null;
+  const p = page!.results[0] as { j: string; floor: string };
+  return { json: p.j, floor: p.floor, version };
+}
+
+/**
+ * Entries two people are both in, across the groups they share (not archived ones), newest first.
+ * `friend` is a user id, or the member id of someone who hasn't joined split. Each group looks at
+ * its next FRIEND_SCAN ledger entries at most, so a page costs the same however long the history is;
+ * nothing older than the furthest point every group has looked to is returned yet.
+ * Null if they share no group.
+ */
+export async function friendExpenses(db: DB, userId: string, friend: string, before: LedgerKey | null): Promise<{ json: string[]; next: string | null } | null> {
+  const shared = await db
+    .prepare(
+      `SELECT m.group_id, m.id AS mine, f.id AS theirs
+         FROM members m
+         JOIN groups g ON g.id = m.group_id AND g.archived_at IS NULL
+         JOIN members f ON f.group_id = m.group_id AND f.id <> m.id AND (f.user_id = ?2 OR (f.user_id IS NULL AND f.id = ?2))
+        WHERE m.user_id = ?1 AND m.removed_at IS NULL`,
+    )
+    .bind(userId, friend)
+    .run<{ group_id: string; mine: string; theirs: string }>();
+  if (!shared.results.length) return null;
+  const from = before ?? TOP;
+  const scan = `FROM expenses e WHERE e.group_id = ?1 AND e.deleted_at IS NULL AND ${OLDER_THAN(2)} ORDER BY ${LEDGER_ORDER}`;
+  const res = await db.batch<{ k: string; j: string }>(
+    shared.results.flatMap((g) => {
+      const at = [g.group_id, from.spent_on, from.created_at, from.id];
+      return [
+        db
+          .prepare(
+            `SELECT ${KEY_SQL} AS k, ${EXPENSE_JSON} AS j FROM (SELECT * ${scan} LIMIT ${FRIEND_SCAN}) e
+              WHERE EXISTS (SELECT 1 FROM expense_shares s WHERE s.expense_id = e.id AND s.member_id = ?5)
+                AND EXISTS (SELECT 1 FROM expense_shares s WHERE s.expense_id = e.id AND s.member_id = ?6)
+              ORDER BY ${LEDGER_ORDER} LIMIT ${LEDGER_PAGE}`,
+          )
+          .bind(...at, g.mine, g.theirs),
+        // Where this group's look stopped, if there's more below.
+        db.prepare(`SELECT ${KEY_SQL} AS k, '' AS j ${scan} LIMIT 1 OFFSET ${FRIEND_SCAN - 1}`).bind(...at),
+      ];
+    }),
+  );
+  let reached = "";
+  const found: { k: string; j: string }[] = [];
+  for (let i = 0; i < res.length; i += 2) {
+    const rows = res[i]!.results;
+    found.push(...rows);
+    const stop = rows.length === LEDGER_PAGE ? rows[rows.length - 1]!.k : (res[i + 1]!.results[0]?.k ?? "");
+    if (stop > reached) reached = stop;
+  }
+  const safe = found.filter((r) => r.k >= reached).sort((a, b) => (a.k < b.k ? 1 : -1));
+  const page = safe.slice(0, LEDGER_PAGE);
+  const next = safe.length > page.length ? page[page.length - 1]!.k : reached || null;
+  return { json: page.map((r) => r.j), next };
+}
+
+/**
+ * Sync for devices that hold part of the history. For each changed group: its row, its members with
+ * their stored balances, and either the entries changed since the device's version, or (new to the
+ * device, or too much changed) the newest entries to start over from. Each group is read in one
+ * batch, so its balances and entries always match.
+ */
+export async function syncWindow(db: DB, userId: string, since: Record<string, number>, waiting: string[], now: number): Promise<SyncResult> {
+  const { results: mine } = await db
+    .prepare(`SELECT g.id, g.version, g.balance_version FROM members m JOIN groups g ON g.id = m.group_id WHERE m.user_id = ?1 AND m.removed_at IS NULL`)
+    .bind(userId)
+    .run<{ id: string; version: number; balance_version: number | null }>();
+  const visible = new Set(mine.map((g) => g.id));
+  const gone = Object.keys(since).filter((id) => !visible.has(id));
+  const changed = mine
+    .map((g) => ({ ...g, from: (since[g.id] ?? 0) <= g.version ? (since[g.id] ?? 0) : 0 }))
+    .filter((g) => g.from !== g.version)
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+  const batch = changed.slice(0, SYNC_GROUPS_PER_RESPONSE);
+  await fillGroups(db, unfilled(batch), now);
+
+  const ask = JSON.stringify(waiting);
+  const read = async (gs: { id: string; from: number }[]) => {
+    if (!gs.length) return [];
+    const res = await db.batch<Record<string, unknown>>(
+      gs.flatMap(({ id, from }) => [
+        db
+          .prepare(
+            `SELECT ${GROUP_COLS}, (SELECT e.updated_at FROM expenses e WHERE e.group_id = g.id ORDER BY e.version DESC LIMIT 1) AS touched_at
+               FROM groups g JOIN members m ON m.group_id = g.id WHERE g.id = ?1 AND m.user_id = ?2 AND m.removed_at IS NULL`,
+          )
+          .bind(id, userId),
+        db.prepare(MEMBERS_JSON).bind(id),
+        from
+          ? db
+              .prepare(
+                `SELECT json_group_array(json(obj)) AS j, count(*) AS n FROM (
+                   SELECT ${EXPENSE_JSON} AS obj FROM expenses e WHERE e.group_id = ?1 AND e.version > ?2 ORDER BY e.version LIMIT ?3)`,
+              )
+              .bind(id, from, SYNC_DIFF_MAX + 1)
+          : ledgerPageStmt(db, id, TOP, LEDGER_HEAD),
+        db
+          .prepare(`SELECT json_group_array(json(${EXPENSE_JSON})) AS j FROM expenses e WHERE ?3 = 0 AND e.id IN (SELECT value FROM json_each(?2)) AND e.group_id = ?1`)
+          .bind(id, ask, from),
+      ]),
+    );
+    return gs.map(({ id, from }, i) => {
+      const [g, ms, ex, asked] = [0, 1, 2, 3].map((k) => res[i * 4 + k]!.results[0]);
+      return { id, from, group: g as unknown as Group | undefined, members: ms!.j as string, ex: ex as { j: string; n?: number; floor?: string }, asked: asked!.j as string };
+    });
+  };
+  const first = await read(batch);
+  const tooMuch = first.filter((r) => (r.ex.n ?? 0) > SYNC_DIFF_MAX).map((r) => ({ id: r.id, from: 0 }));
+  const over = new Map((await read(tooMuch)).map((r) => [r.id, r]));
+
+  const groupsJson: string[] = [];
+  for (const one of first) {
+    const r = over.get(one.id) ?? one;
+    // Removed from the group a moment ago: the next sync says it's gone.
+    if (!r.group) continue;
+    const expenses = [r.ex.j, r.asked].map((a) => a.slice(1, -1)).filter(Boolean).join(",");
+    groupsJson.push(
+      `{"group":${JSON.stringify(r.group)},"members":${r.members},"expenses":[${expenses}],"cursor":${r.group.version},"reset":${r.from === 0},"floor":${JSON.stringify(r.ex.floor ?? "")}}`,
+    );
+  }
+  return { groupsJson, gone, more: changed.length > batch.length };
 }
 
 export interface OAuthClient {
@@ -1214,23 +1498,27 @@ interface GroupOverview extends Pick<Group, "id" | "name" | "currency" | "create
 
 /** The caller's groups (newest first, archived last), each with their balance and its members. */
 export async function groupsOverview(db: DB, userId: string, includeArchived: boolean): Promise<GroupOverview[]> {
-  const { results } = await db
+  const stmt = db
     .prepare(
-      `SELECT g.id, g.name, g.currency, g.created_at, g.archived_at, m.id AS my_member_id,
-              (SELECT COALESCE(SUM(s.paid - s.owed), 0) FROM expense_shares s JOIN expenses e ON e.id = s.expense_id
-                WHERE s.member_id = m.id AND e.deleted_at IS NULL) AS my_balance,
+      `SELECT g.id, g.name, g.currency, g.created_at, g.archived_at, g.balance_version, m.id AS my_member_id, m.balance AS my_balance,
               (SELECT json_group_array(json_object('id', x.id, 'name', x.name, 'user_id', x.user_id, 'upi_id', xu.upi_id, 'removed_at', x.removed_at))
                  FROM members x LEFT JOIN users xu ON xu.id = x.user_id WHERE x.group_id = g.id) AS members
          FROM members m JOIN groups g ON g.id = m.group_id
         WHERE m.user_id = ?1 AND m.removed_at IS NULL AND (?2 = 1 OR g.archived_at IS NULL)
         ORDER BY g.archived_at IS NOT NULL, g.created_at DESC, g.id`,
     )
-    .bind(userId, includeArchived ? 1 : 0)
-    .run<Omit<GroupOverview, "members"> & { members: string }>();
-  return results.map((r) => ({ ...r, members: JSON.parse(r.members) as MemberRef[] }));
+    .bind(userId, includeArchived ? 1 : 0);
+  const read = async () => (await stmt.run<Omit<GroupOverview, "members"> & { members: string; balance_version: number | null }>()).results;
+  let rows = await read();
+  const missing = unfilled(rows);
+  if (missing.length) {
+    await fillGroups(db, missing, Date.now());
+    rows = await read();
+  }
+  return rows.map(({ balance_version: _, members, ...r }) => ({ ...r, members: JSON.parse(members) as MemberRef[] }));
 }
 
-const MEMBER_REFS = `SELECT m.id, m.name, m.user_id, u.upi_id, m.removed_at FROM members m LEFT JOIN users u ON u.id = m.user_id
+const MEMBER_REFS = `SELECT m.id, m.name, m.user_id, u.upi_id, m.removed_at, m.balance FROM members m LEFT JOIN users u ON u.id = m.user_id
   WHERE m.group_id = ?1 ORDER BY m.created_at, m.id`;
 
 /** Everyone who was ever in the group (former members still appear in its history). */
@@ -1239,22 +1527,24 @@ export async function groupMembers(db: DB, groupId: string): Promise<MemberRef[]
   return results;
 }
 
+/** Everyone who was ever in the group, with the stored balances. */
 export async function groupLedger(db: DB, groupId: string): Promise<{ members: MemberRef[]; balances: Record<string, number> }> {
-  const [ms, bs] = await db.batch([
+  const stmts = [
+    db.prepare(`SELECT id, balance_version FROM groups WHERE id = ?1`).bind(groupId),
     db.prepare(MEMBER_REFS).bind(groupId),
-    db
-      .prepare(
-        `SELECT s.member_id, SUM(s.paid - s.owed) AS balance
-           FROM expenses e JOIN expense_shares s ON s.expense_id = e.id
-          WHERE e.group_id = ?1 AND e.deleted_at IS NULL
-          GROUP BY s.member_id`,
-      )
-      .bind(groupId),
-  ]);
-  const members = ms!.results as MemberRef[];
+  ];
+  let [g, ms] = await db.batch(stmts);
+  const missing = unfilled(g!.results as { id: string; balance_version: number | null }[]);
+  if (missing.length) {
+    await fillGroups(db, missing, Date.now());
+    [g, ms] = await db.batch(stmts);
+  }
+  const members: MemberRef[] = [];
   const balances: Record<string, number> = {};
-  for (const m of members) balances[m.id] = 0;
-  for (const b of bs!.results as { member_id: string; balance: number }[]) balances[b.member_id] = b.balance;
+  for (const { balance, ...m } of ms!.results as (MemberRef & { balance: number })[]) {
+    members.push(m);
+    balances[m.id] = balance;
+  }
   return { members, balances };
 }
 

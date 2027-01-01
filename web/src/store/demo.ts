@@ -21,7 +21,7 @@ export function loadDemo(big: boolean) {
     { id: id(102), name: "office lunch", currency: "INR", invite_code: "9WJ4ZB6YQF", version: 5, created_by: id(1), created_at: t, archived_at: null, my_member_id: id(221) },
   ];
   const mk = (n: number, gid: string, name: string, user: boolean, upi: string | null = null): Member => ({
-    id: id(n), group_id: gid, user_id: user ? id(n + 1000) : null, name, upi_id: upi, created_at: t, removed_at: null,
+    id: id(n), group_id: gid, user_id: user ? id(n + 1000) : null, name, upi_id: upi, created_at: t, removed_at: null, balance: 0,
   });
   const members: Record<string, Member[]> = {
     [id(100)]: [mk(201, id(100), "you", true, "you@okaxis"), mk(202, id(100), "asha", true, "asha@okicici"), mk(203, id(100), "rahul", false), mk(204, id(100), "meera", true)],
@@ -63,7 +63,7 @@ export function loadDemo(big: boolean) {
       add(goa, d, `${words[w]} #${i}`, cats[w]!, 5000 + ((i * 7919) % 300000), [you, asha, rahul, meera][i % 4]!, [you, asha, rahul, meera]);
     }
   }
-  apply({ groups, members, expenses: exp });
+  apply({ groups, member: Object.values(members).flat(), expenses: exp });
   everSynced.value = true;
   loaded.value = true;
 }

@@ -11,6 +11,8 @@ test("two people in one group see each other's changes within 20 s", async ({ br
   const code = await inviteCode(a, gid);
   await join(b, code);
   await a.goto(`/g/${gid}`);
+  // Adding before her device knows bo joined would split it without bo.
+  await expect(a.locator(".tags-ppl")).toContainText("bo");
 
   await addExpense(a, "1200", "dinner");
   await expect(b.locator(".entry", { hasText: "dinner" })).toBeVisible({ timeout: 21_000 });

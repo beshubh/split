@@ -4,6 +4,7 @@ import { loaded, me, toast } from "../store/state";
 import { InviteScreen, WaitingScreen } from "./Access";
 import { AdminScreen } from "./Admin";
 import { ExpenseSheet } from "./ExpenseSheet";
+import { FriendScreen, FriendsScreen } from "./Friends";
 import { GroupScreen, Missing } from "./Group";
 import { Home, NewGroupSheet } from "./Home";
 import { installOpen } from "./install";
@@ -19,6 +20,9 @@ function renderScreen(r: Route) {
   switch (r.s) {
     case "home":
       return <Home />;
+    case "friends":
+      if (r.id && !desk.value) return <FriendScreen id={r.id} />;
+      return wide.value ? <FriendsScreen /> : <Home />;
     case "group":
       return <GroupScreen gid={r.gid} />;
     case "settle":
@@ -85,6 +89,8 @@ export function App() {
   }
   const activeKey = screenKey(r);
   const a = anim.value;
+  // Resizing across a breakpoint can change which screen this route belongs to (friends).
+  const layers = stack.value.some((e) => e.key === activeKey) ? stack.value : [...stack.value, { key: activeKey, route: r, depth: 0 }];
   return (
     <>
       <UpdateBar />
@@ -92,7 +98,7 @@ export function App() {
       <div class="shell">
         {wide.value && <Side />}
         <div class="stack">
-          {stack.value.map((entry) => {
+          {layers.map((entry) => {
             const isActive = entry.key === activeKey;
             let cls = "layer";
             if (isActive) {

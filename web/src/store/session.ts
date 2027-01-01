@@ -7,7 +7,7 @@ import { batch } from "@preact/signals";
 import type { Me } from "../../../shared/api";
 import { setMeta, wipe } from "./idb";
 import { rebuildPending } from "./pending";
-import { appUsers, conflicts, everSynced, expenses, groups, me, members, outboxCount } from "./state";
+import { appUsers, conflicts, everSynced, expenses, groups, me, members, opened, outboxCount, windows } from "./state";
 
 let settle: () => void = () => undefined;
 /** Resolves once the server has confirmed (or couldn't be asked about) the signed-in account. */
@@ -26,6 +26,8 @@ export async function resetDevice(next: Me) {
     members.value = {};
     appUsers.value = [];
     expenses.value = {};
+    windows.value = {};
+    opened.value = {};
     conflicts.value = [];
     outboxCount.value = 0;
     everSynced.value = false;

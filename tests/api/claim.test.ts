@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { balances } from "../../shared/balances";
+import { balances } from "../lib/balances";
 import { addExpense, addName, expenseBody, joinGroup, newGroup, syncAll, user } from "./helpers";
 
 it("a claimed name keeps its earlier expenses and balance", async () => {

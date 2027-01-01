@@ -1,71 +1,42 @@
 /**
- * Applying changes to local state. Every local write and every sync result goes through `apply`.
+ * Applying a change made on this device (or the server's answer to one) to what's in memory.
+ * persist.ts does the same to IndexedDB. What a sync brings goes to IndexedDB first and is loaded
+ * from there (window.ts).
  */
 import { batch } from "@preact/signals";
 import type { Group, Member } from "../../../shared/api";
+import { writeLocal } from "../../../shared/replica";
 import { isPending } from "./pending";
-import { byLedgerOrder, expenses, groups, type LocalExpense, members } from "./state";
+import { byLedgerOrder, expenses, groups, type LocalExpense, members, opened, windows } from "./state";
 
 export interface Change {
   groups?: Group[];
-  /** Members by group, upserted. The server never hard-deletes a member, so nothing local is dropped. */
-  members?: Record<string, Member[]>;
-  /** Upserts single members. */
+  /** Upserts single members. Their balance stays what the last sync said. */
   member?: Member[];
   expenses?: LocalExpense[];
   dropGroups?: string[];
   /** Member ids to forget: a stand-in id the server replaced with the person's older row. */
   dropMembers?: string[];
-  /**
-   * From a sync: never overwrites an expense this device has unsent edits to, or a conflict on.
-   * (Checked when applied, so an edit made while the sync was in flight still wins.)
-   */
-  fromServer?: boolean;
+  /** Entries that never reached the server, to delete without a trace. */
+  forget?: { gid: string; eid: string }[];
 }
-
-export const keepLocal = (cur: LocalExpense | undefined) => !!cur && (cur.pending === true || cur.conflict === true);
 
 /** A member with an unsent add or removal, or my own row while a profile change is unsent. */
-export const memberPending = (m: Member) =>
-  isPending(`member:${m.id}`) || (isPending("me") && groups.value[m.group_id]?.my_member_id === m.id);
+export const memberPending = (m: Member, mine: string | undefined) => isPending(`member:${m.id}`) || (isPending("me") && mine === m.id);
 
-/** Drops what a sync must not touch: groups I'm leaving, and pending group renames keep their local fields. */
-export function screenServer(c: Change): Change {
-  if (!c.fromServer) return c;
-  const leaving = (gid: string) => isPending(`leave:${gid}`);
-  return {
-    ...c,
-    groups: (c.groups ?? [])
-      .filter((g) => !leaving(g.id))
-      .map((g) => {
-        const local = groups.value[g.id];
-        return isPending(`group:${g.id}`) && local ? { ...g, name: local.name, archived_at: local.archived_at, invite_code: local.invite_code || g.invite_code } : g;
-      }),
-    members: Object.fromEntries(Object.entries(c.members ?? {}).filter(([gid]) => !leaving(gid))),
-    expenses: (c.expenses ?? []).filter((e) => !leaving(e.group_id)),
-  };
-}
-
-export function apply(change: Change) {
-  const c = screenServer(change);
+export function apply(c: Change) {
   batch(() => {
     if (c.groups?.length || c.dropGroups?.length) {
       const g = { ...groups.value };
-      for (const x of c.groups ?? []) g[x.id] = x;
+      for (const x of c.groups ?? []) g[x.id] = { ...g[x.id], ...x };
       for (const id of c.dropGroups ?? []) delete g[id];
       groups.value = g;
     }
-    if (c.members || c.member?.length || c.dropGroups?.length || c.dropMembers?.length) {
+    if (c.member?.length || c.dropGroups?.length || c.dropMembers?.length) {
       const m = { ...members.value };
-      for (const [gid, list] of Object.entries(c.members ?? {})) {
-        const byId = new Map((m[gid] ?? []).map((x) => [x.id, x]));
-        for (const x of list) if (!(c.fromServer && memberPending(x))) byId.set(x.id, x);
-        m[gid] = [...byId.values()];
-      }
       for (const x of c.member ?? []) {
-        const list = (m[x.group_id] ?? []).filter((y) => y.id !== x.id);
-        list.push(x);
-        m[x.group_id] = list;
+        const cur = (m[x.group_id] ?? []).find((y) => y.id === x.id);
+        m[x.group_id] = [...(m[x.group_id] ?? []).filter((y) => y !== cur), { ...x, balance: cur?.balance ?? 0 }];
       }
       for (const id of c.dropGroups ?? []) delete m[id];
       if (c.dropMembers?.length) {
@@ -74,21 +45,29 @@ export function apply(change: Change) {
       }
       members.value = m;
     }
-    if (c.expenses?.length || c.dropGroups?.length) {
+    if (c.expenses?.length || c.dropGroups?.length || c.forget?.length) {
       const e = { ...expenses.value };
       const touched = new Map<string, Map<string, LocalExpense>>();
+      const rows = (gid: string) => {
+        let byId = touched.get(gid);
+        if (!byId) touched.set(gid, (byId = new Map((e[gid] ?? []).map((y) => [y.id, y]))));
+        return byId;
+      };
       for (const x of c.expenses ?? []) {
-        let byId = touched.get(x.group_id);
-        if (!byId) {
-          byId = new Map((e[x.group_id] ?? []).map((y) => [y.id, y]));
-          touched.set(x.group_id, byId);
-        }
-        if (c.fromServer && keepLocal(byId.get(x.id))) continue;
-        byId.set(x.id, x);
+        const byId = rows(x.group_id);
+        const row = writeLocal(byId.get(x.id) ?? opened.value[x.id], x, windows.value[x.group_id]);
+        if (row) byId.set(x.id, row);
+        else byId.delete(x.id);
       }
+      for (const { gid, eid } of c.forget ?? []) rows(gid).delete(eid);
       for (const [gid, byId] of touched) e[gid] = [...byId.values()].sort(byLedgerOrder);
       for (const id of c.dropGroups ?? []) delete e[id];
       expenses.value = e;
+    }
+    if (c.dropGroups?.length) {
+      const w = { ...windows.value };
+      for (const id of c.dropGroups) delete w[id];
+      windows.value = w;
     }
   });
 }

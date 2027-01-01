@@ -6,9 +6,11 @@
  * reveals an already-rendered, already-scrolled DOM in 0 ms with no remount blip.
  */
 import { batch, signal } from "@preact/signals";
+import { desk, wide } from "./layout";
 
 export type Route =
   | { s: "home"; sheet?: "new" }
+  | { s: "friends"; id?: string }
   | { s: "login" }
   | { s: "me" }
   | { s: "admin" }
@@ -45,6 +47,7 @@ function parse(path: string): Route {
   const [a, b, c, d, e] = p;
   if (!a) return { s: "home" };
   if (a === "new" && !b) return { s: "home", sheet: "new" };
+  if (a === "friends" && !c) return b ? { s: "friends", id: b } : { s: "friends" };
   if (a === "login") return { s: "login" };
   if (a === "me") return { s: "me" };
   if (a === "admin") return { s: "admin" };
@@ -68,6 +71,9 @@ function parse(path: string): Route {
 
 /** Which screen is showing, ignoring sheets. Screen changes slide; sheets rise. */
 export function screenKey(r: Route): string {
+  // A phone shows friends as a tab of home. One friend is a screen of its own, except on a
+  // desktop, where they open beside the list.
+  if (r.s === "friends") return r.id && !desk.value ? `friend:${r.id}` : wide.value ? "friends" : "home";
   if (r.s === "join" && r.code) return `join:${r.code}`;
   return "gid" in r ? `${r.s}:${r.gid}` : r.s;
 }

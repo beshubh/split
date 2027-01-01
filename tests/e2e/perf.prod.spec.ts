@@ -45,8 +45,15 @@ test.beforeAll(async ({ browser }) => {
   );
   await page.goto(`/g/${gid}`);
   await waitIdle(page);
-  // Every expense is a 60 px row in the virtual list (plus day rules): all of them have synced.
-  await expect.poll(() => page.evaluate(() => Number.parseInt(document.querySelector<HTMLElement>(".ledger.virtual")?.style.height ?? "0")), { timeout: 60_000 }).toBeGreaterThanOrEqual(N * 60);
+  // Scrolls through the whole history, so this device has all of it: the slowest case for a start.
+  // Every expense is a 60 px row in the virtual list (plus day rules).
+  const height = () =>
+    page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>("main.scroll")!;
+      el.scrollTop = el.scrollHeight;
+      return Number.parseInt(document.querySelector<HTMLElement>(".ledger.virtual")?.style.height ?? "0");
+    });
+  await expect.poll(height, { timeout: 60_000, intervals: [50] }).toBeGreaterThanOrEqual(N * 60);
   // Make sure the service worker controls the page, so later opens are warm.
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();

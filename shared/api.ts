@@ -39,6 +39,8 @@ export interface Member {
   upi_id: string | null;
   created_at: number;
   removed_at: number | null;
+  /** SUM(paid - owed) over the live expenses, kept by the database. Positive: they're owed money. */
+  balance: number;
 }
 
 export interface Group {
@@ -52,6 +54,8 @@ export interface Group {
   archived_at: number | null;
   /** The caller's member row in this group. */
   my_member_id: string;
+  /** When an expense here last changed. Only in sync responses. */
+  touched_at?: number | null;
 }
 
 export interface Me {
@@ -126,8 +130,51 @@ export interface AccessApproveResponse extends AccessRequestsResponse {
   allowlist: Allowlist;
 }
 
+/**
+ * POST /api/sync with v: 2. Each group comes back whole-or-nothing: its members' balances and the
+ * changed entries are read together, at version `cursor`. Without `v`, the first version of sync
+ * answers (SyncResponse, the full history): app copies that haven't updated yet still use it.
+ */
 export interface SyncRequest {
+  v: 2;
+  /** The version this device has of each group; 0 to start it over. */
   groups: Record<string, number>;
+  /** Entries with unsent edits: a group that starts over includes the server's copies of them. */
+  waiting: string[];
+}
+
+export interface SyncedGroup {
+  group: Group;
+  members: Member[];
+  /** Changed since the given version, deleted ones included. After a reset: the newest entries, and the `waiting` ones. */
+  expenses: Expense[];
+  cursor: number;
+  reset: boolean;
+  /** After a reset, the ledger key of the oldest entry in the newest ones; "" if that's the whole history. */
+  floor: string;
+}
+
+export interface SyncResult {
+  me: Me;
+  groups: SyncedGroup[];
+  gone: string[];
+  more: boolean;
+}
+
+/** GET /api/groups/{id}/expenses?before={ledger key} */
+export interface ExpensePage {
+  expenses: Expense[];
+  /** Pass as `before` for the next page; "" when there's nothing older. */
+  floor: string;
+  /** The group's version when this was read. */
+  version: number;
+}
+
+/** GET /api/friends/{id}/expenses?before={ledger key}: entries you're both in, across groups. */
+export interface FriendExpenses {
+  expenses: Expense[];
+  /** Pass as `before` for the next page; null at the end. A page can be short, or empty, and still have a next one. */
+  next: string | null;
 }
 
 export interface GroupDelta {

@@ -8,7 +8,7 @@ Split expenses with friends. `split` is an installable web app for phones, table
 └─┘┴  ┴─┘┴ ┴
 ```
 
-- **Local-first.** Data lives in IndexedDB. Changes apply immediately, queue in an outbox, and sync when the network returns. Concurrent edits to the same expense surface a conflict choice so neither edit is dropped.
+- **Local-first.** Every balance and each group's newest entries live in IndexedDB; older entries load as you scroll and stay. Changes apply immediately, queue in an outbox, and sync when the network returns. Concurrent edits to the same expense surface a conflict choice so neither edit is dropped.
 - **Exact money.** Amounts use integer minor units everywhere. Splits always net to zero, debts simplify to the fewest payments, and INR settlements generate UPI payment links.
 - **Multi-currency.** Expenses accept 166 currencies with automatic or custom exchange rates, stored in the group currency alongside the original amount.
 - **Invite-only.** Admins manage the Google account allowlist from `/admin`.

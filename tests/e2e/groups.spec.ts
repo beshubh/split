@@ -76,6 +76,8 @@ test("leave a group once settled; not before", async ({ browser }) => {
 
   // Asha pays for both: Bo owes, so Bo can't leave yet.
   await a.goto(`/g/${gid}`);
+  // Adding before her device knows bo joined would split it without bo.
+  await expect(a.locator(".tags-ppl")).toContainText("bo");
   await addExpense(a, "100", "milk");
   await waitIdle(a);
   await b.reload();

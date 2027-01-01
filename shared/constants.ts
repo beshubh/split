@@ -12,7 +12,16 @@ export const LIMITS = {
   maxAmount: 1_000_000_000_000,
 } as const;
 
+/** Entries per response of the first version of sync, which sends the whole history. */
 export const SYNC_PAGE = 200;
+/** The newest entries a device gets for a group it hasn't seen, and always keeps. */
+export const LEDGER_HEAD = 30;
+/** Older entries fetched at a time. */
+export const LEDGER_PAGE = 50;
+/** More changes than this in one group since the last sync: the device starts that group over instead. */
+export const SYNC_DIFF_MAX = 200;
+/** A friend's history looks through at most this many entries of each shared group per page. */
+export const FRIEND_SCAN = 200;
 export const ACTIVITY_PAGE = 50;
 /** Changed groups sent per /sync response; the client asks again while `more`. */
 export const SYNC_GROUPS_PER_RESPONSE = 20;

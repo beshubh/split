@@ -6,14 +6,15 @@
 import type { Expense, Group, Me, Member } from "../../../shared/api";
 import { uuidv7 } from "../../../shared/id";
 import { api, type ApiResult } from "./api";
-import { rw } from "./idb";
+import { ro, rw } from "./idb";
 import type { Op, OutboxEntry } from "./ops";
 import { clearPending, rebuildPending } from "./pending";
 import { addExpense, findExpense } from "./actions";
 import { commit } from "./commit";
-import { persist } from "./persist";
-import { apply, type Change } from "./local";
-import { conflicts, expenses, groups, type LocalExpense, me, net, outboxCount, say } from "./state";
+import { persist, readMarks } from "./persist";
+import type { Change } from "./local";
+import { applySaved, serial } from "./serial";
+import { conflicts, groups, type LocalExpense, me, net, outboxCount, say } from "./state";
 
 let running = false;
 let again = false;
@@ -77,9 +78,9 @@ function classify(r: ApiResult<unknown>): Sent {
   return { k: "rejected", status: r.status, message: r.message };
 }
 
-function fillBase(op: Op & { t: "expense.update" | "expense.delete" }): number | null {
+async function fillBase(op: Op & { t: "expense.update" | "expense.delete" }): Promise<number | null> {
   if (op.body.base_version > 0) return op.body.base_version;
-  const v = findExpense(op.gid, op.eid)?.version ?? 0;
+  const v = (await (await ro()).objectStore("expenses").get(op.eid))?.version ?? 0;
   return v > 0 ? v : null;
 }
 
@@ -98,12 +99,12 @@ async function send(op: Op): Promise<Sent> {
     case "expense.create":
       return classify(await api("POST", `/groups/${op.gid}/expenses`, op.body));
     case "expense.update": {
-      const base = fillBase(op);
+      const base = await fillBase(op);
       if (base === null) return { k: "rejected", status: 409, message: "the original expense didn't sync" };
       return classify(await api("PUT", `/expenses/${op.eid}`, { ...op.body, base_version: base }));
     }
     case "expense.delete": {
-      const base = fillBase(op);
+      const base = await fillBase(op);
       if (base === null) return { k: "rejected", status: 409, message: "the original expense didn't sync" };
       return classify(await api("DELETE", `/expenses/${op.eid}`, { ...op.body, base_version: base }));
     }
@@ -112,102 +113,94 @@ async function send(op: Op): Promise<Sent> {
   }
 }
 
-/** Are there still queued ops for this expense (besides `seq`)? */
-async function stillQueued(eid: string, seq: number): Promise<boolean> {
-  const tx = await rw();
-  for (const e of await tx.objectStore("outbox").getAll()) if (e.seq !== seq && "eid" in e.op && e.op.eid === eid) return true;
-  return false;
-}
-
+/** The server took it: store its answer and take the op off the queue. Inside serial(). */
 async function acked(entry: OutboxEntry, data: unknown) {
   const op = entry.op;
   const seq = entry.seq!;
   if (op.t === "expense.create" || op.t === "expense.update" || op.t === "expense.delete") {
     const server = data as Expense;
-    const local = findExpense(op.gid, op.eid);
-    const next: LocalExpense = (await stillQueued(op.eid, seq)) && local ? { ...local, version: server.version } : server;
     const tx = await rw();
-    await persist(tx, { expenses: [next] });
+    const local = await tx.objectStore("expenses").get(op.eid);
+    const queued = (await tx.objectStore("outbox").getAll()).some((e) => e.seq !== seq && "eid" in e.op && e.op.eid === op.eid);
+    const change: Change = { expenses: [queued && local ? { ...local, version: server.version } : server] };
+    await persist(tx, change);
     await tx.objectStore("outbox").delete(seq);
     await tx.done;
-    apply({ expenses: [next] });
+    applySaved(change);
     return;
   }
   const tx = await rw();
+  const change: Change = {};
   let swapped = false;
   if (op.t === "group.create" || op.t === "group.update" || op.t === "invite.rotate") {
-    const g = data as Group;
-    await persist(tx, { groups: [g] });
-    if (op.t === "group.create") {
-      // The server knows this group now: sync it from the start.
-      const cursors = ((await tx.objectStore("meta").get("cursors")) as Record<string, number> | undefined) ?? {};
-      cursors[g.id] ??= 0;
-      await tx.objectStore("meta").put(cursors, "cursors");
-    }
-    apply({ groups: [g] });
+    change.groups = [data as Group];
   } else if (op.t === "member.add") {
     const m = data as Member;
     const temp = op.body.id;
-    const change: Change = { member: [m] };
+    change.member = [m];
     if (m.id !== temp) {
       // The server brought back this person's older row: its id replaces the stand-in everywhere.
       swapped = true;
       const swap = <T>(x: T): T => JSON.parse(JSON.stringify(x).replaceAll(temp, m.id)) as T;
       const box = tx.objectStore("outbox");
       for (const e of await box.getAll()) if (e.seq !== seq && JSON.stringify(e.op).includes(temp)) await box.put(swap(e));
-      change.expenses = (expenses.value[op.gid] ?? []).filter((e) => JSON.stringify(e).includes(temp)).map(swap);
+      change.expenses = (await tx.objectStore("expenses").index("group").getAll(op.gid)).filter((e) => JSON.stringify(e).includes(temp)).map(swap);
       change.dropMembers = [temp];
     }
-    await persist(tx, change);
-    apply(change);
   } else if (op.t === "me.update") {
     me.value = data as Me;
     await tx.objectStore("meta").put(data, "me");
   }
+  await persist(tx, change);
   await tx.objectStore("outbox").delete(seq);
   const rest = swapped ? await tx.objectStore("outbox").getAll() : null;
   await tx.done;
+  applySaved(change);
   if (rest) rebuildPending(rest.map((e) => e.op));
+  else clearPending(op);
 }
 
-/** An expense write the server refused: keep this device's version and ask the person. */
+/** An expense write the server refused: keep this device's version and ask the person. Inside serial(). */
 async function park(entry: OutboxEntry, current: Expense | null, message: string) {
   const op = entry.op as Op & { t: "expense.create" | "expense.update" | "expense.delete" };
   const mine = op.t === "expense.delete" ? null : op.body;
   const conflict = { id: op.eid, group_id: op.gid, mine, theirs: current, message, at: Date.now() };
-  const local = findExpense(op.gid, op.eid);
-  const parked = local && { ...local, conflict: true, pending: false };
   const tx = await rw();
+  const local = await tx.objectStore("expenses").get(op.eid);
+  const parked: LocalExpense | undefined = local && { ...local, conflict: true, pending: false };
   await tx.objectStore("conflicts").put(conflict);
   if (parked) await persist(tx, { expenses: [parked] });
   await tx.objectStore("outbox").delete(entry.seq!);
   await tx.done;
   conflicts.value = [...conflicts.value.filter((c) => c.id !== conflict.id), conflict];
-  if (parked) apply({ expenses: [parked] });
+  if (parked) applySaved({ expenses: [parked] });
 }
 
+/** Anything else the server refused: say so, and go back to what it has. Inside serial(). */
 async function refuse(entry: OutboxEntry, message: string) {
   const op = entry.op;
   say(`couldn't sync: ${message}`, 6000);
   const tx = await rw();
   await tx.objectStore("outbox").delete(entry.seq!);
   if ("gid" in op) {
-    const cursors = ((await tx.objectStore("meta").get("cursors")) as Record<string, number> | undefined) ?? {};
-    if (op.gid in cursors) cursors[op.gid] = 0;
-    else if (op.t === "group.create") {
+    if (op.t === "group.create") {
       // The group never reached the server: take it off this device.
       await persist(tx, { dropGroups: [op.gid] });
-      apply({ dropGroups: [op.gid] });
+      applySaved({ dropGroups: [op.gid] });
+    } else {
+      const marks = await readMarks(tx);
+      const mark = marks[op.gid];
+      if (mark) await tx.objectStore("meta").put({ ...marks, [op.gid]: { ...mark, v: 0 } }, "marks");
     }
-    await tx.objectStore("meta").put(cursors, "cursors");
   }
   await tx.done;
+  clearPending(op);
 }
 
 async function run() {
   for (;;) {
-    const entry = await first();
-    if (!entry) {
+    const head = await first();
+    if (!head) {
       outboxCount.value = 0;
       backoff = 0;
       drained();
@@ -219,25 +212,26 @@ async function run() {
       return;
     }
     // Mark it as sent at least once before sending, so it is never merged into afterwards.
+    // Read again in the same transaction: an edit may have folded into it since.
     const tx = await rw();
-    await tx.objectStore("outbox").put({ ...entry, attempts: entry.attempts + 1 });
+    const entry = await tx.objectStore("outbox").get(head.seq!);
+    if (entry) await tx.objectStore("outbox").put({ ...entry, attempts: entry.attempts + 1 });
     outboxCount.value = await tx.objectStore("outbox").count();
     await tx.done;
+    if (!entry) continue;
 
     const res = await send(entry.op);
-    if (res.k !== "offline" && res.k !== "retry" && res.k !== "auth") clearPending(entry.op);
     switch (res.k) {
       case "ok":
         backoff = 0;
         if (net.value === "offline" || net.value === "error") net.value = "idle";
-        await acked(entry, res.data);
+        await serial(() => acked(entry, res.data));
         break;
       case "conflict":
-        await park(entry, res.current, res.message);
+        await serial(() => park(entry, res.current, res.message));
         break;
       case "rejected":
-        if (entry.op.t.startsWith("expense.")) await park(entry, null, res.message);
-        else await refuse(entry, res.message);
+        await serial(() => (entry.op.t.startsWith("expense.") ? park(entry, null, res.message) : refuse(entry, res.message)));
         break;
       case "auth":
         net.value = "signed-out";
@@ -259,21 +253,24 @@ export async function settleConflict(id: string, pick: "mine" | "theirs") {
   const c = conflicts.value.find((x) => x.id === id);
   if (!c) return;
   const local = findExpense(c.group_id, c.id);
-  const theirsLive = c.theirs && c.theirs.deleted_at === null ? c.theirs : null;
+  // A sync since then may have brought a newer copy, or the only one (a refusal doesn't include it).
+  const base = local?.base ?? null;
+  const theirs = c.theirs && !(base && base.version > c.theirs.version) ? c.theirs : base;
+  const theirsLive = theirs && theirs.deleted_at === null ? theirs : null;
+  const forget = { forget: [{ gid: c.group_id, eid: c.id }] };
   const tx = await rw();
   await tx.objectStore("conflicts").delete(id);
   await tx.done;
   conflicts.value = conflicts.value.filter((x) => x.id !== id);
 
   if (pick === "theirs") {
-    if (c.theirs) await commit({ expenses: [c.theirs] }, null);
-    else if (local) await commit({ expenses: [{ ...local, deleted_at: Date.now(), conflict: false, pending: false }] }, null);
+    await commit(theirs ? { expenses: [theirs] } : forget, null);
     return;
   }
   if (c.mine === null) {
     if (theirsLive && local) {
       await commit({ expenses: [{ ...theirsLive, deleted_at: Date.now(), pending: true }] }, { t: "expense.delete", gid: c.group_id, eid: c.id, body: { mutation_id: uuidv7(), base_version: theirsLive.version } });
-    } else if (c.theirs) await commit({ expenses: [c.theirs] }, null);
+    } else if (theirs) await commit({ expenses: [theirs] }, null);
     return;
   }
   const { mutation_id: _m, base_version: _b, id: _i, ...draft } = c.mine;
@@ -281,7 +278,7 @@ export async function settleConflict(id: string, pick: "mine" | "theirs") {
     const next: LocalExpense = { ...theirsLive, ...draft, pending: true, conflict: false };
     await commit({ expenses: [next] }, { t: "expense.update", gid: c.group_id, eid: c.id, body: { ...draft, id: c.id, mutation_id: uuidv7(), base_version: theirsLive.version } });
   } else {
-    if (local) await commit({ expenses: [{ ...local, deleted_at: Date.now(), conflict: false, pending: false }] }, null);
+    if (local) await commit(theirs ? { expenses: [theirs] } : forget, null);
     if (groups.value[c.group_id]) addExpense(c.group_id, draft);
   }
 }

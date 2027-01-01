@@ -1,19 +1,20 @@
 /**
- * Start-up: load everything from IndexedDB into signals first (so the app opens instantly,
+ * Start-up: load the newest entries of every group from IndexedDB into signals first (so the app opens instantly,
  * also in airplane mode), then find out who we are if we don't know yet, then start syncing.
  */
-import type { AppUser, Me, Member } from "../../../shared/api";
+import type { AppUser, Me } from "../../../shared/api";
 import { navigate } from "../ui/router";
 import { accessStatus, activateAccess } from "./access";
 import { api } from "./api";
-import { ALL, db, setMeta } from "./idb";
-import { apply } from "./local";
+import { getMeta, setMeta } from "./idb";
 import { loadConflicts } from "./outbox";
+import { serial } from "./serial";
 import { markSessionReady, resetDevice } from "./session";
 import { appUsers, everSynced, loaded, me, net } from "./state";
 import { startSync } from "./sync";
 import { refreshUsers } from "./users";
-import { fxLatest, type LatestRates, refreshFx } from "./fx";
+import { fxLatest, refreshFx } from "./fx";
+import { loadGroups } from "./window";
 
 type Resumed = "activated" | "pending" | "nothing";
 
@@ -38,27 +39,11 @@ async function resumeAccess(): Promise<Resumed> {
 
 export async function boot(groupVisible: () => boolean) {
   try {
-    const tx = (await db()).transaction(ALL, "readonly");
-    const [gs, ms, es, storedMe, cursors, users, rates] = await Promise.all([
-      tx.objectStore("groups").getAll(),
-      tx.objectStore("members").getAll(),
-      tx.objectStore("expenses").getAll(),
-      tx.objectStore("meta").get("me"),
-      tx.objectStore("meta").get("cursors"),
-      tx.objectStore("meta").get("users"),
-      tx.objectStore("meta").get("fx:latest"),
-    ]);
-    const byGroup: Record<string, Member[]> = {};
-    for (const m of ms) (byGroup[m.group_id] ??= []).push(m);
-    // Expenses cached before multi-currency shipped lack these keys (undefined, not null).
-    const normalized = es.map((e) =>
-      e.orig_currency === undefined ? { ...e, orig_currency: null, orig_amount: null, fx_rate: null } : e,
-    );
-    apply({ groups: gs, members: byGroup, expenses: normalized });
-    if (storedMe) me.value = storedMe as Me;
-    if (users) appUsers.value = users as AppUser[];
-    if (rates) fxLatest.value = rates as LatestRates;
-    everSynced.value = cursors !== undefined;
+    const [storedMe, marks, cursors, users, rates] = await Promise.all([getMeta("me"), getMeta("marks"), getMeta("cursors"), getMeta("users"), getMeta("fx:latest"), serial(() => loadGroups())]);
+    if (storedMe) me.value = storedMe;
+    if (users) appUsers.value = users;
+    if (rates) fxLatest.value = rates;
+    everSynced.value = marks !== undefined || cursors !== undefined;
     await loadConflicts();
   } catch (e) {
     // Storage blocked (some private modes): run from memory only.

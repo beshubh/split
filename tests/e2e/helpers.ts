@@ -23,6 +23,7 @@ export async function newGroup(page: Page, name: string): Promise<string> {
   await page.fill("#gname", name);
   await btn(page, "create").click();
   await page.waitForURL(/\/g\/[0-9a-f-]{36}$/);
+  await stored(page);
   return page.url().split("/g/")[1]!;
 }
 
@@ -63,18 +64,22 @@ export async function apiFrom<T>(page: Page, method: string, path: string, body?
   ) as Promise<T>;
 }
 
+/** Waits until every change made so far is saved on the device. A page load a moment after a tap can beat it. */
+async function stored(page: Page) {
+  // On the dev server the store modules can be imported; the production preview has only bundles.
+  if (new URL(page.url()).port !== "5180") return;
+  await page.evaluate(() => {
+    const path = "/web/src/store/commit.ts"; // served by Vite in the browser, not resolved here
+    return import(path).then((m: { settled: () => Promise<void> }) => m.settled());
+  });
+}
+
 /**
  * Waits until every change made so far is saved on the device and sent, and a sync has settled.
  * The status alone isn't enough right after a tap: it reads "ok" until the write lands.
  */
 export async function waitIdle(page: Page) {
-  // On the dev server the store modules can be imported; the production preview has only bundles.
-  if (new URL(page.url()).port === "5180") {
-    await page.evaluate(() => {
-      const path = "/web/src/store/commit.ts"; // served by Vite in the browser, not resolved here
-      return import(path).then((m: { settled: () => Promise<void> }) => m.settled());
-    });
-  }
+  await stored(page);
   await expect(active(page).locator(".status")).toHaveText(/ok/, { timeout: 25_000 });
 }
 
@@ -122,4 +127,28 @@ export const chip = (page: Page, group: "payer-l" | "mode-l" | "from-l" | "to-l"
 export function sharesByName(members: { id: string; name: string }[], shares: { member_id: string; paid: number; owed: number }[]) {
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? id;
   return Object.fromEntries(shares.map((s) => [name(s.member_id), { paid: s.paid, owed: s.owed }]));
+}
+
+/** Adds entries on the server directly, for history too long to type. `who`: member ids, the first one pays. */
+export async function seedExpenses(page: Page, gid: string, who: string[], n: number, day: (i: number) => string, name = "old") {
+  const list = Array.from({ length: n }, (_, i) => ({ description: `${name} ${i}`, spent_on: day(i) }));
+  await page.evaluate(
+    async ([g, ms, items]) => {
+      let i = 0;
+      const one = async () => {
+        while (i < items.length) {
+          const e = items[i++]!;
+          const shares = ms.map((m, k) => ({ member_id: m, paid: k ? 0 : ms.length * 100, owed: 100 }));
+          const r = await fetch(`/api/groups/${g}/expenses`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...e, mutation_id: crypto.randomUUID(), id: crypto.randomUUID(), kind: "expense", category: "misc", amount: ms.length * 100, split_mode: "equal", split_input: "{}", shares }),
+          });
+          if (r.status !== 201) throw new Error(`seed: ${r.status}`);
+        }
+      };
+      await Promise.all(Array.from({ length: 6 }, one));
+    },
+    [gid, who, list] as const,
+  );
 }

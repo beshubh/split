@@ -8,7 +8,7 @@ import { settlementShares } from "../../../shared/splits";
 import { api } from "./api";
 import { commit } from "./commit";
 import type { Change } from "./local";
-import { expenses, groups, type LocalExpense, me, members } from "./state";
+import { expenses, groups, type LocalExpense, me, members, opened } from "./state";
 
 export type ExpenseDraft = Omit<ExpenseWrite, "mutation_id" | "id" | "base_version">;
 
@@ -20,8 +20,8 @@ export function createGroup(name: string, currency: string): string {
   const member_id = uuidv7();
   const t = Date.now();
   const group: Group = { id, name, currency, invite_code: "", version: 0, created_by: user.id, created_at: t, archived_at: null, my_member_id: member_id };
-  const m: Member = { id: member_id, group_id: id, user_id: user.id, name: user.name.slice(0, 40), upi_id: user.upi_id, created_at: t, removed_at: null };
-  commit({ groups: [group], members: { [id]: [m] } }, { t: "group.create", gid: id, body: { mutation_id: uuidv7(), id, member_id, name, currency } });
+  const m: Member = { id: member_id, group_id: id, user_id: user.id, name: user.name.slice(0, 40), upi_id: user.upi_id, created_at: t, removed_at: null, balance: 0 };
+  commit({ groups: [group], member: [m] }, { t: "group.create", gid: id, body: { mutation_id: uuidv7(), id, member_id, name, currency } });
   return id;
 }
 
@@ -44,7 +44,7 @@ export function addMember(gid: string, name: string, userId: string | null): str
   const old = userId ? (members.value[gid] ?? []).find((m) => m.user_id === userId) : undefined;
   if (old && old.removed_at === null) return old.id;
   const id = old?.id ?? uuidv7();
-  const m: Member = { id, group_id: gid, user_id: userId, name, upi_id: old?.upi_id ?? null, created_at: old?.created_at ?? Date.now(), removed_at: null };
+  const m: Member = { id, group_id: gid, user_id: userId, name, upi_id: old?.upi_id ?? null, created_at: old?.created_at ?? Date.now(), removed_at: null, balance: 0 };
   commit({ member: [m] }, { t: "member.add", gid, body: { mutation_id: uuidv7(), id, name, ...(userId ? { user_id: userId } : {}) } });
   return id;
 }
@@ -66,8 +66,10 @@ export function addExpense(gid: string, d: ExpenseDraft): string {
   return id;
 }
 
+/** Loaded in the ledger, or held for its form (openExpense in window.ts). */
 export function findExpense(gid: string, eid: string): LocalExpense | undefined {
-  return (expenses.value[gid] ?? []).find((e) => e.id === eid);
+  const held = opened.value[eid];
+  return (expenses.value[gid] ?? []).find((e) => e.id === eid) ?? (held?.group_id === gid && held.deleted_at === null ? held : undefined);
 }
 
 export function editExpense(gid: string, eid: string, d: ExpenseDraft, base?: number) {

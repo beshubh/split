@@ -4,13 +4,14 @@
  */
 import { computed, type ReadonlySignal, signal } from "@preact/signals";
 import type { AppUser, Expense, ExpenseWrite, Group, Me, Member } from "../../../shared/api";
-import { balances } from "../../../shared/balances";
+import { type LocalExpense, type Mark, shownBalances } from "../../../shared/replica";
 import { type Payment, simplify } from "../../../shared/simplify";
 
-export interface LocalExpense extends Expense {
-  /** Has changes the server hasn't confirmed yet. */
-  pending?: boolean;
-  conflict?: boolean;
+export type { LocalExpense };
+
+/** What's in memory of a group's ledger: down to `floor`. IndexedDB may go further down, to `disk`. */
+export interface Window extends Mark {
+  disk: string;
 }
 
 export interface Conflict {
@@ -31,7 +32,12 @@ export const groups = signal<Record<string, Group>>({});
 /** People on the app (see users.ts). */
 export const appUsers = signal<AppUser[]>([]);
 export const members = signal<Record<string, Member[]>>({});
+/** The loaded part of each group's ledger, and every entry with changes of our own. */
 export const expenses = signal<Record<string, LocalExpense[]>>({});
+/** No window: everything there is of the group is loaded (it hasn't synced yet, or it's demo data). */
+export const windows = signal<Record<string, Window>>({});
+/** Single entries fetched to open one that isn't loaded, kept as fresh as their group's balances. */
+export const opened = signal<Record<string, Expense>>({});
 export const conflicts = signal<Conflict[]>([]);
 export const outboxCount = signal(0);
 export const net = signal<NetState>("idle");
@@ -64,8 +70,10 @@ export interface GroupView {
   members: Member[];
   byId: Record<string, Member>;
   active: Member[];
-  /** Live entries, ledger order. */
+  /** Live entries loaded so far, ledger order. */
   entries: LocalExpense[];
+  /** There are older entries to load. */
+  more: boolean;
   bal: Record<string, number>;
   mine: number;
   payments: Payment[];
@@ -83,8 +91,8 @@ export function groupView(id: string): ReadonlySignal<GroupView | null> {
       const ms = members.value[id] ?? [];
       const all = expenses.value[id] ?? [];
       const entries = all.filter((e) => e.deleted_at === null);
-      const bal = balances(entries);
-      for (const m of ms) bal[m.id] ??= 0;
+      const win = windows.value[id];
+      const bal = shownBalances(ms, all, win !== undefined);
       const byId: Record<string, Member> = {};
       for (const m of ms) byId[m.id] = m;
       return {
@@ -93,6 +101,7 @@ export function groupView(id: string): ReadonlySignal<GroupView | null> {
         byId,
         active: ms.filter((m) => m.removed_at === null),
         entries,
+        more: !!win?.floor,
         bal,
         mine: bal[group.my_member_id] ?? 0,
         payments: simplify(bal),

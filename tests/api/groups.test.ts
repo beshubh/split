@@ -60,7 +60,7 @@ describe("members", () => {
     expect(first.status).toBe(201);
     expect(again.status).toBe(200);
     for (const r of [first, again]) {
-      expect(r.body).toEqual({ id: body.id, group_id: g.id, user_id: null, name: "Rahul", upi_id: null, created_at: expect.any(Number), removed_at: null });
+      expect(r.body).toEqual({ id: body.id, group_id: g.id, user_id: null, name: "Rahul", upi_id: null, created_at: expect.any(Number), removed_at: null, balance: 0 });
     }
   });
 

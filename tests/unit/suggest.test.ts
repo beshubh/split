@@ -12,7 +12,7 @@ const m = (gid: string, name: string, extra: Partial<Member> = {}): Member => ({
   name,
   upi_id: null,
   created_at: ++t,
-  removed_at: null,
+  removed_at: null, balance: 0,
   ...extra,
 });
 const u = (id: string, name: string, email: string): AppUser => ({ id, name, email });

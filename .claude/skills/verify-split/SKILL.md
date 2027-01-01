@@ -63,6 +63,7 @@ This runs `.claude/skills/verify-split/journeys/<journey>.spec.ts` with Playwrig
 | `settle-up` | suggested payment squares both people (checked on the server) |
 | `home-wide` | home across groups at every width, settling a debt from home, offline in the narrow sidebar |
 | `admin-invites` | two people ask for access; the admin approves one and rejects the other; the admin screen at every width |
+| `friends` | one person across two groups nets to one amount; their page, by group and both of you; paying from there squares that group; the list at every width |
 | `offline-sync` | add while offline (status `offline · 1`), reconnect, reaches the server exactly once, other person sees it |
 
 To prove something new, add a journey file in `journeys/` (it must end in `.spec.ts`) and import:
@@ -102,8 +103,10 @@ Stable handles (prefer these over text and position):
 - **Settle:** suggestion rows `a.row` (e.g. `you → bo`), amount `#pay-amt`, `btn(page, "record payment")`.
 - **Status:** `.layer.active .status` (`ok`, `offline · N`, `N waiting`, `syncing`, `retrying`, `N conflicts`, `signed out`).
 - **Wider screens** (`desktop-layout`, `home-wide`): from 768 px a sidebar `.side` lists the groups (`.side .row.grp`, the open one `.on`), `.side .nav` has home and, for admins, admin with a count (`.side-admin .cnt`), "+ new group" is in `.side-foot`, and the status is only `.side .status`. Home doesn't list the groups there: it has `.debt` rows (panes `you owe` and `owed to you`) and entries from every group (`.home .entry`, the group in `.where`). From 1200 px home and groups have a third column `.aside`, the group ledger is one line an entry (`.ledger-head`, cells `.entry .pay`, `.entry .tot`), sheets open as a right-hand drawer, and settle up's payment form is inline (`.pay-inline`). The phone helper `btn(page, "+ new group")` assumes the phone layout.
+- **Friends** (`friends`): on a phone a tab of home (`.tabs .pick`), from 768 px the sidebar's `friends`. Rows are `.fr`, settled people are behind `.settled-key`, the search is `.find input`. One friend: totals in `.net`, groups in `.debt` (each opens its payment), shared entries `.tog .e`. From 1200 px they open in `.aside`, not on a screen of their own.
+- **Long groups:** a device holds the newest 30 entries of a group and fetches more as `main.scroll` nears its end (`.older` while it does, or why it can't). Scroll before expecting an old `.entry`; balances never wait for them.
 - **Admin and app invites** (`admin-invites`): requests `.req`, allowed accounts `.access .kv`, the link `.invite-url`. A guest's pages are one pane in `.gate`, with an `h1.lead`.
-- **Routes:** `/`, `/g/<id>`, `/g/<id>/info`, `/g/<id>/settle`, `/g/<id>/activity`, `/g/<id>/e/<eid>`, `/join/<code>`, `/me`, `/admin`.
+- **Routes:** `/`, `/friends`, `/friends/<id>`, `/g/<id>`, `/g/<id>/info`, `/g/<id>/settle`, `/g/<id>/activity`, `/g/<id>/e/<eid>`, `/join/<code>`, `/me`, `/admin`.
 
 ## Evidence
 
