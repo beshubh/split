@@ -12,7 +12,6 @@ import { serial } from "./serial";
 import { markSessionReady, resetDevice } from "./session";
 import { appUsers, everSynced, loaded, me, net } from "./state";
 import { startSync } from "./sync";
-import { refreshUsers } from "./users";
 import { fxLatest, refreshFx } from "./fx";
 import { loadGroups } from "./window";
 
@@ -81,6 +80,5 @@ export async function boot(groupVisible: () => boolean) {
   }
   markSessionReady();
   startSync(groupVisible);
-  void refreshUsers(true);
   void refreshFx();
 }

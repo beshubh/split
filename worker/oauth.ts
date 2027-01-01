@@ -43,7 +43,7 @@ export const devLogin = (env: { DEV_AUTH?: string }, url: string) => env.DEV_AUT
 const secure = (c: Context) => new URL(c.req.url).protocol === "https:";
 
 async function userMayEnter(c: C, userId: string): Promise<boolean> {
-  return (await db.appUsers(c.env.DB, adminEmails(c.env), devLogin(c.env, c.req.url), userId)).length > 0;
+  return (await db.appUsers(c.env.DB, adminEmails(c.env), devLogin(c.env, c.req.url), { id: userId, limit: 1 })).length > 0;
 }
 
 /**

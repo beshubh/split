@@ -52,6 +52,27 @@ describe("GET /users", () => {
     for (const u of r.body.users) expect(Object.keys(u).sort()).toEqual(["email", "id", "name"]);
     expect(r.body.users.find((u) => u.id === fid)).toEqual({ id: fid, name: "friend", email: friend });
   });
+
+  it("filters by query on name or email, escapes LIKE wildcards, and caps results", async () => {
+    const a = await user("asha");
+    const tag = `${Date.now()}`;
+    const email = `special_${tag}@gmail.test`;
+    const id = await googleUser(email, `Zara%${tag}`);
+    await allow(email);
+
+    const byName = await a.req<UsersResponse>("GET", `/users?q=${encodeURIComponent(`zara%${tag}`)}`);
+    expect(byName.status).toBe(200);
+    expect(byName.body.users).toEqual([{ id, name: `Zara%${tag}`, email }]);
+
+    const byEmail = await a.req<UsersResponse>("GET", `/users?q=${encodeURIComponent(`special_${tag}`)}`);
+    expect(byEmail.status).toBe(200);
+    expect(byEmail.body.users).toEqual([{ id, name: `Zara%${tag}`, email }]);
+
+    // '%' and '_' are literal characters, not SQL wildcards.
+    const wildcard = await a.req<UsersResponse>("GET", `/users?q=${encodeURIComponent(`%${tag}_nope`)}`);
+    expect(wildcard.status).toBe(200);
+    expect(wildcard.body.users).toEqual([]);
+  });
 });
 
 describe("adding someone on the app to a group", () => {

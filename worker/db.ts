@@ -445,17 +445,26 @@ const MAY_ENTER = (admins: string, devOpen: string) =>
 /**
  * People who can sign in right now: admins, the allowlist, and (only while the localhost dev
  * login is on) accounts that dev login made. Someone taken off the allowlist drops out.
- * Newest first, capped. Pass `id` to check one person.
+ * Newest first, capped. Filter by `id` (one person) or `q` (name/email substring, case-insensitive).
  */
-export async function appUsers(db: DB, admins: string[], devOpen: boolean, id?: string): Promise<AppUser[]> {
+export async function appUsers(
+  db: DB,
+  admins: string[],
+  devOpen: boolean,
+  opts: { id?: string; q?: string; limit?: number } = {},
+): Promise<AppUser[]> {
+  const q = opts.q?.trim().toLowerCase();
+  const pattern = q ? `%${q.replace(/[\\%_]/g, "\\$&")}%` : null;
+  const limit = Math.max(1, Math.min(opts.limit ?? 50, 200));
   const { results } = await db
     .prepare(
       `SELECT u.id, u.name, u.email FROM users u
         WHERE ${MAY_ENTER("?1", "?2")}
           AND (?3 IS NULL OR u.id = ?3)
-        ORDER BY u.created_at DESC LIMIT 1000`,
+          AND (?4 IS NULL OR lower(u.name) LIKE ?4 ESCAPE '\\' OR lower(u.email) LIKE ?4 ESCAPE '\\')
+        ORDER BY u.created_at DESC LIMIT ?5`,
     )
-    .bind(JSON.stringify(admins), devOpen ? 1 : 0, id ?? null)
+    .bind(JSON.stringify(admins), devOpen ? 1 : 0, opts.id ?? null, pattern, limit)
     .run<AppUser>();
   return results;
 }

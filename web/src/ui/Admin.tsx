@@ -5,6 +5,7 @@ import * as rules from "../../../shared/rules";
 import { accessRequests, loadRequests } from "../store/access";
 import { api, type ApiResult } from "../store/api";
 import { appUsers, me, say } from "../store/state";
+import { searchUsers } from "../store/users";
 import { InviteLinkPane } from "./Access";
 import { Band, Btn, Empty, Field, Pane, Status, Top } from "./components";
 import { ago, dayLabel, dayOf } from "./format";
@@ -39,7 +40,10 @@ function Admin() {
   const access = useAccess();
   const reqs = accessRequests.value;
   // Someone may have asked since the last check.
-  useEffect(() => void loadRequests(), []);
+  useEffect(() => {
+    void loadRequests();
+    void searchUsers("");
+  }, []);
   return (
     <div class="screen admin">
       <main class="scroll banded" ref={scrollRef}>

@@ -21,7 +21,7 @@ import { GroupPending, useGroup } from "./loading";
 import { groupHue, monogram } from "./look";
 import { navigate, scrollRef } from "./router";
 import { suggest } from "./suggest";
-import { refreshUsers } from "../store/users";
+import { searchUsers } from "../store/users";
 
 
 export function InfoScreen({ gid }: { gid: string }) {
@@ -32,8 +32,16 @@ export function InfoScreen({ gid }: { gid: string }) {
   const [showCode, setShowCode] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [leave, setLeave] = useState<"blocked" | "confirm" | null>(null);
-  // Who's on the app changes rarely, but fetch it fresh whenever this screen opens.
-  useEffect(() => void refreshUsers(true), []);
+  // Search the server on demand (debounced while typing) so autocomplete scales without downloading every user on boot.
+  useEffect(() => {
+    const q = newName.trim();
+    if (!q) {
+      void searchUsers("");
+      return;
+    }
+    const t = setTimeout(() => void searchUsers(q), 120);
+    return () => clearTimeout(t);
+  }, [newName]);
   if (!v) return <GroupPending state={state} />;
   const g = v.group;
   const cur = g.currency;

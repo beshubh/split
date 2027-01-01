@@ -254,14 +254,23 @@ async function ledger(ctx: ToolCtx, g: Group) {
   };
 }
 
-/** Balances of just these members, after a write. */
-async function balancesFor(ctx: ToolCtx, g: Group, ids: Iterable<string>) {
-  const want = new Set(ids);
+/** Full group balances and suggested payments, after a write. */
+async function groupBalances(ctx: ToolCtx, g: Group) {
   const l = await ledger(ctx, g);
   return {
-    balances: l.out.balances.filter((b) => want.has(b.member_id)),
+    balances: l.out.balances,
     suggested_payments: l.out.suggested_payments,
   };
+}
+
+function parsePositiveAmount(text: string, cur: string, label = "the amount", hint = false): number {
+  const minor = parseMoney(text, cur);
+  if (minor === null) {
+    const suffix = hint ? `: send major units like "2400" or "45.50" (at most ${moneyToInput(1, cur).split(".")[1]?.length ?? 0} decimals)` : "";
+    throw new ToolError(`can't read ${label} "${text}" in ${cur}${suffix}`);
+  }
+  if (minor <= 0) throw new ToolError(`${label === "the amount" ? "amount" : label} must be greater than zero`);
+  return minor;
 }
 
 const NO_GROUP = "no such group: it doesn't exist or you're not in it. list_groups shows yours";
@@ -307,15 +316,13 @@ type Built = Omit<ExpenseWrite, "mutation_id" | "id" | "base_version">;
 
 async function buildExpense(ctx: ToolCtx, d: Draft, groupCur: string, allowed: ReadonlySet<string>, names: Names): Promise<Built> {
   const foreign = d.currency !== groupCur;
-  const origMinor = parseMoney(d.amountText, d.currency);
-  if (!origMinor) throw new ToolError(`can't read the amount "${d.amountText}" in ${d.currency}: send major units like "2400" or "45.50" (at most ${moneyToInput(1, d.currency).split(".")[1]?.length ?? 0} decimals)`);
+  const origMinor = parsePositiveAmount(d.amountText, d.currency, "the amount", true);
   let amount = origMinor;
   let fx: Pick<ExpenseWrite, "orig_currency" | "orig_amount" | "fx_rate"> = { orig_currency: null, orig_amount: null, fx_rate: null };
   if (foreign) {
     let rate: number;
     if (d.fx.kind === "total") {
-      const total = parseMoney(d.fx.text, groupCur);
-      if (!total) throw new ToolError(`can't read converted_amount "${d.fx.text}" in ${groupCur}`);
+      const total = parsePositiveAmount(d.fx.text, groupCur, "converted_amount");
       amount = total;
       rate = impliedRate(origMinor, d.currency, total, groupCur);
     } else {
@@ -678,10 +685,10 @@ const TOOLS: Tool[] = [
     destructive: false,
     idempotent: true,
     async run(ctx, a) {
-      const q = (a.str("query", 100) ?? "").trim().toLowerCase();
-      const all = await db.appUsers(ctx.env.DB, ctx.admins, ctx.dev);
-      const hits = q ? all.filter((u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)) : all;
-      return { count: hits.length, users: hits.slice(0, 100).map((u) => ({ user_id: u.id, name: u.name, email: u.email, is_you: u.id === ctx.user.id })), more: hits.length > 100 };
+      const q = (a.str("query", 100) ?? "").trim() || undefined;
+      const hits = await db.appUsers(ctx.env.DB, ctx.admins, ctx.dev, { q, limit: 101 });
+      const users = hits.slice(0, 100).map((u) => ({ user_id: u.id, name: u.name, email: u.email, is_you: u.id === ctx.user.id }));
+      return { count: users.length, users, more: hits.length > 100 };
     },
   },
   {
@@ -729,7 +736,7 @@ const TOOLS: Tool[] = [
       const created = await db.createExpense(ctx.env.DB, ctx.user.id, groupId, w.me, write, uuidv7(ctx.now), ctx.now);
       if (!created) throw new ToolError(NO_GROUP);
       const g = await myGroup(ctx, groupId);
-      return { expense: expenseOut(created, names, groupCur, w.me), ...(await balancesFor(ctx, g, created.shares.map((s) => s.member_id))) };
+      return { expense: expenseOut(created, names, groupCur, w.me), ...(await groupBalances(ctx, g)) };
     },
   },
   {
@@ -769,8 +776,7 @@ const TOOLS: Tool[] = [
         const bad = fields.filter((k) => !["amount", "description", "spent_on"].includes(k));
         if (bad.length) throw new ToolError(`a payment can change only amount, description and spent_on (not ${bad.join(", ")}): delete it and record a new one instead`);
         const text = a.money("amount");
-        const amount = text === undefined ? e.amount : parseMoney(text, groupCur);
-        if (!amount) throw new ToolError(`can't read the amount "${text}" in ${groupCur}`);
+        const amount = text === undefined ? e.amount : parsePositiveAmount(text, groupCur);
         const from = e.shares.find((s) => s.paid > 0)!.member_id;
         const to = e.shares.find((s) => s.owed > 0)!.member_id;
         built = {
@@ -835,8 +841,7 @@ const TOOLS: Tool[] = [
         conflict(now, names, groupCur, w.me, base);
       }
       const g = await myGroup(ctx, e.group_id);
-      const involved = new Set([...e.shares, ...updated.shares].map((s) => s.member_id));
-      return { expense: expenseOut(updated, names, groupCur, w.me), ...(await balancesFor(ctx, g, involved)) };
+      return { expense: expenseOut(updated, names, groupCur, w.me), ...(await groupBalances(ctx, g)) };
     },
   },
   {
@@ -867,7 +872,7 @@ const TOOLS: Tool[] = [
         conflict(now, names, w.currency, w.me, base);
       }
       const g = await myGroup(ctx, e.group_id);
-      return { deleted: expenseOut(deleted, names, w.currency, w.me), ...(await balancesFor(ctx, g, e.shares.map((s) => s.member_id))) };
+      return { deleted: expenseOut(deleted, names, w.currency, w.me), ...(await groupBalances(ctx, g)) };
     },
   },
   {
@@ -906,9 +911,7 @@ const TOOLS: Tool[] = [
       const text = a.money("amount");
       let amount: number;
       if (text !== undefined) {
-        const m = parseMoney(text, cur);
-        if (!m) throw new ToolError(`can't read the amount "${text}" in ${cur}`);
-        amount = m;
+        amount = parsePositiveAmount(text, cur);
       } else {
         const p = simplify(l.balances).find((x) => x.from === from && x.to === to);
         if (!p) {
@@ -935,7 +938,7 @@ const TOOLS: Tool[] = [
       );
       const created = await db.createExpense(ctx.env.DB, ctx.user.id, groupId, w.me, write, uuidv7(ctx.now), ctx.now);
       if (!created) throw new ToolError(NO_GROUP);
-      return { settlement: expenseOut(created, l.names, cur, w.me), ...(await balancesFor(ctx, g, [from, to])) };
+      return { settlement: expenseOut(created, l.names, cur, w.me), ...(await groupBalances(ctx, g)) };
     },
   },
   {
@@ -1066,7 +1069,7 @@ async function readPeople(ctx: ToolCtx, v: unknown): Promise<Person[]> {
     if (p.has("user_id") === p.has("name")) throw new ToolError("each person needs exactly one of user_id (someone on split) or name");
     const userId = p.uuid("user_id");
     if (userId) {
-      const [target] = await db.appUsers(ctx.env.DB, ctx.admins, ctx.dev, userId);
+      const [target] = await db.appUsers(ctx.env.DB, ctx.admins, ctx.dev, { id: userId, limit: 1 });
       if (!target) throw new ToolError(`user ${userId} isn't on split: list_app_users shows who is`);
       if (seen.has(userId)) continue;
       seen.add(userId);

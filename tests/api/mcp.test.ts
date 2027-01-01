@@ -511,7 +511,7 @@ describe("add_expense", () => {
     expect(r.text).toContain(`asha (${ma})`);
     await fails(ta, "add_expense", { group_id: g.id, description: "x", amount: "100", paid_by: stranger }, /paid_by/);
     await fails(ta, "add_expense", { group_id: g.id, description: "x", amount: "12.345" }, /can't read the amount "12.345" in INR/);
-    await fails(ta, "add_expense", { group_id: g.id, description: "x", amount: "0" }, /can't read the amount/);
+    await fails(ta, "add_expense", { group_id: g.id, description: "x", amount: "0" }, /amount must be greater than zero/);
     await fails(ta, "add_expense", { group_id: g.id, description: "x", amount: "-5" }, /can't read the amount/);
     await fails(ta, "add_expense", { group_id: g.id, description: "x", amount: "20000000000" }, /at most 10\^12/);
     await fails(ta, "add_expense", { group_id: g.id, description: "   ", amount: "10" }, /description is required/);
@@ -728,15 +728,18 @@ describe("delete_expense", () => {
 
 describe("record_settlement", () => {
   it("without an amount, records exactly the suggested payment", async () => {
-    const { ta, tb, g, ma, mb } = await world();
+    const { ta, tb, g, ma, mb, mr } = await world();
     await ok(ta, "add_expense", { group_id: g.id, description: "dinner", amount: "900" });
     const r = await ok(tb, "record_settlement", { group_id: g.id, to_member_id: ma });
     expect(r.settlement).toMatchObject({ kind: "settlement", amount: 30000, split_mode: "exact", category: "misc", description: "", from: { member_id: mb }, to: { member_id: ma } });
     expect(r.settlement.split_input).toBeNull();
     expect(await env.DB.prepare("SELECT split_input FROM expenses WHERE id = ?1").bind(r.settlement.id).first("split_input")).toBe("{}");
-    expect(Object.fromEntries(r.balances.map((b: { member_id: string; balance: number }) => [b.member_id, b.balance]))).toEqual({ [ma]: 30000, [mb]: 0 });
+    expect(Object.fromEntries(r.balances.map((b: { member_id: string; balance: number }) => [b.member_id, b.balance]))).toEqual({ [ma]: 30000, [mb]: 0, [mr]: -30000 });
     const again = await fails(tb, "record_settlement", { group_id: g.id, to_member_id: ma }, /no suggested payment from bo to asha, so send an amount/);
     expect(again.text).toMatch(/rahul pays asha ₹300.00/);
+    // Even an expense involving only two members returns every member's balance so the list sums to zero.
+    const two = await ok(ta, "add_expense", { group_id: g.id, description: "tea", amount: "100", split_between: [ma, mb] });
+    expect(Object.fromEntries(two.balances.map((b: { member_id: string; balance: number }) => [b.member_id, b.balance]))).toEqual({ [ma]: 35000, [mb]: -5000, [mr]: -30000 });
   });
 
   it("an amount, for someone else, on a day, with a note", async () => {
@@ -748,6 +751,7 @@ describe("record_settlement", () => {
     await fails(ta, "record_settlement", { group_id: g.id, to_member_id: ma }, /no suggested payment from asha to asha|can't pay themselves/);
     await fails(ta, "record_settlement", { group_id: g.id, to_member_id: uuidv7() }, /to_member_id/);
     await fails(ta, "record_settlement", { group_id: g.id, to_member_id: mr, amount: "abc" }, /can't read the amount/);
+    await fails(ta, "record_settlement", { group_id: g.id, to_member_id: mr, amount: "0" }, /amount must be greater than zero/);
     await fails(ta, "record_settlement", { group_id: g.id }, /to_member_id is required/);
   });
 });

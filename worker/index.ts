@@ -269,7 +269,10 @@ app.patch("/me", async (c) => {
   return c.json({ ...(await db.updateMe(c.env.DB, c.get("user").id, patch)), is_admin: c.get("user").is_admin });
 });
 
-app.get("/users", async (c) => c.json({ users: await db.appUsers(c.env.DB, adminEmails(c.env), devLogin(c.env, c.req.url)) } satisfies UsersResponse));
+app.get("/users", async (c) => {
+  const q = c.req.query("q")?.trim().slice(0, 100) || undefined;
+  return c.json({ users: await db.appUsers(c.env.DB, adminEmails(c.env), devLogin(c.env, c.req.url), { q, limit: q ? 20 : 50 }) } satisfies UsersResponse);
+});
 
 app.get("/oauth/grants", async (c) => c.json({ grants: await db.oauthGrants(c.env.DB, c.get("user").id, Date.now()) } satisfies OAuthGrantsResponse));
 
@@ -361,7 +364,7 @@ app.post("/groups/:id/members", async (c) => {
 
 async function addAppUser(c: C, g: Group, body: { id: string; user_id: unknown }, mutationId: string): Promise<Response> {
   if (!isUuid(body.user_id)) throw badRequest("user_id must be a UUID");
-  const [target] = await db.appUsers(c.env.DB, adminEmails(c.env), devLogin(c.env, c.req.url), body.user_id);
+  const [target] = await db.appUsers(c.env.DB, adminEmails(c.env), devLogin(c.env, c.req.url), { id: body.user_id });
   if (!target) throw new ApiError(404, "no_such_user", "that person isn't on split");
   const name = ok(rules.memberName(target.name.slice(0, 40).trim() || "friend"), "name");
   let r = await db.addAppUser(

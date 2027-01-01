@@ -12,7 +12,6 @@ import { persist, persistSynced, readMarks } from "./persist";
 import { serial } from "./serial";
 import { resetDevice, sessionReady } from "./session";
 import { conflicts, everSynced, groups, me, net, opened, outboxCount, windows } from "./state";
-import { refreshUsers } from "./users";
 import { refreshFx } from "./fx";
 import { loadGroups, topUp } from "./window";
 
@@ -64,7 +63,6 @@ async function pullAll() {
   if (!left) await serial(switched);
   everSynced.value = true;
   net.value = "idle";
-  void refreshUsers();
   void refreshFx();
 }
 
