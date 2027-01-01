@@ -81,8 +81,8 @@ for (const scheme of ["dark", "light"]) {
     await compose("social-preview.png", `
       .card { width: 1280px; height: 640px; padding: 0 56px 0 80px; background: ${c.bg}; color: ${c.fg}; display: flex; align-items: center; justify-content: space-between; }
       .logo svg { display: block; width: 500px; height: auto; }
-      p { margin: 52px 0 0; font-size: 30px; line-height: 46px; } p span { display: block; color: ${c.dim}; }`,
-      `<div class="card"><div class="logo">${logoSvg(MARK_COLORS.dark)}<p>split expenses with friends.<span>works offline. fewest payments.</span></p></div><img src="${balances}" width="530"></div>`, 1, false);
+      p { margin: 52px 0 0; font-size: 30px; line-height: 46px; }`,
+      `<div class="card"><div class="logo">${logoSvg(MARK_COLORS.dark)}<p>split expenses with friends.</p></div><img src="${balances}" width="530"></div>`, 1, false);
   }
 }
 await browser.close();
