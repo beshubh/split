@@ -10,7 +10,7 @@
  *   5. Email notifications for the people it concerns (email_queue), so a rejected or replayed
  *      mutation never queues one.
  */
-import type { Activity, AllowedEmail, AppUser, Expense, ExpenseKind, ExpenseWrite, Group, InvitePreview, Me, MePatch, Member, OAuthGrant, OAuthScope, Share } from "../shared/api";
+import type { AccessRequest, AccessRequestStatus, Activity, AllowedEmail, AppUser, Expense, ExpenseKind, ExpenseWrite, Group, InvitePreview, Me, MePatch, Member, OAuthGrant, OAuthScope, Share } from "../shared/api";
 import { ACTIVITY_PAGE, LIMITS, SYNC_GROUPS_PER_RESPONSE, SYNC_PAGE } from "../shared/constants";
 import { uuidv7 } from "../shared/id";
 
@@ -96,12 +96,6 @@ export async function allowedEmails(db: DB): Promise<AllowedEmail[]> {
   return results;
 }
 
-/** True when the email is new on the list (false: it was already there). */
-export async function allowEmail(db: DB, email: string, addedBy: string, now: number): Promise<boolean> {
-  const r = await db.prepare(`INSERT INTO allowed_emails (email, added_by, created_at) VALUES (?1, ?2, ?3) ON CONFLICT (email) DO NOTHING`).bind(email, addedBy, now).run();
-  return r.meta.changes > 0;
-}
-
 /**
  * Takes the email off the list and signs that person out everywhere, in one transaction: sessions,
  * and every app they connected (OAuth codes not yet exchanged, access and refresh tokens).
@@ -113,7 +107,184 @@ export async function disallowEmail(db: DB, email: string) {
     db.prepare(`DELETE FROM sessions WHERE ${theirs}`).bind(email),
     db.prepare(`DELETE FROM oauth_codes WHERE ${theirs}`).bind(email),
     db.prepare(`DELETE FROM oauth_tokens WHERE ${theirs}`).bind(email),
+    db.prepare(`DELETE FROM access_links WHERE created_by IN (SELECT id FROM users WHERE lower(trim(email)) = ?1)`).bind(email),
+    db.prepare(`UPDATE access_requests SET poll_token_hash = NULL, poll_expires_at = NULL WHERE email = ?1`).bind(email),
   ]);
+}
+
+export async function pruneAccessLinks(db: DB, expiredBefore: number) {
+  await db.prepare(`DELETE FROM access_links WHERE expires_at <= ?1`).bind(expiredBefore).run();
+}
+
+export type LinkCreated = { kind: "created" } | { kind: "cap_reached" };
+
+export async function createAccessLink(
+  db: DB,
+  l: { id: string; tokenHash: string; userId: string; expiresAt: number },
+  now: number,
+  cap: number,
+): Promise<LinkCreated> {
+  const r = await db
+    .prepare(
+      `INSERT INTO access_links (id, token_hash, created_by, created_at, expires_at)
+       SELECT ?1, ?2, ?3, ?4, ?5
+        WHERE (SELECT count(*) FROM access_links WHERE created_by = ?3 AND expires_at > ?4) < ?6`,
+    )
+    .bind(l.id, l.tokenHash, l.userId, now, l.expiresAt, cap)
+    .run();
+  return r.meta.changes > 0 ? { kind: "created" } : { kind: "cap_reached" };
+}
+
+export interface AccessLinkRow {
+  created_by: string;
+  invited_by: string;
+  expires_at: number;
+}
+
+export async function accessLink(db: DB, tokenHash: string): Promise<AccessLinkRow | null> {
+  return db
+    .prepare(`SELECT l.created_by, u.name AS invited_by, l.expires_at FROM access_links l JOIN users u ON u.id = l.created_by WHERE l.token_hash = ?1`)
+    .bind(tokenHash)
+    .first<AccessLinkRow>();
+}
+
+export interface NewAccessRequest {
+  id: string;
+  email: string;
+  sub: string;
+  name: string;
+  invitedBy: string;
+  invitedByName: string;
+  pollHash: string;
+  pollExpires: number;
+}
+
+export type RequestOutcome =
+  | { kind: "newly_pending"; id: string; created_at: number }
+  | { kind: "already_pending"; id: string; created_at: number }
+  | { kind: "decided_meanwhile" };
+
+export async function requestAccess(db: DB, r: NewAccessRequest, now: number): Promise<RequestOutcome> {
+  const ins = await db
+    .prepare(
+      `INSERT INTO access_requests (id, email, google_sub, name, invited_by, invited_by_name, status, poll_token_hash, poll_expires_at, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7, ?8, ?9)
+       ON CONFLICT (email) DO UPDATE SET
+         google_sub = excluded.google_sub, name = excluded.name, invited_by = excluded.invited_by,
+         invited_by_name = excluded.invited_by_name, status = 'pending', poll_token_hash = excluded.poll_token_hash,
+         poll_expires_at = excluded.poll_expires_at, created_at = excluded.created_at, decided_at = NULL, decided_by = NULL
+       WHERE access_requests.status <> 'pending'
+       RETURNING id, created_at`,
+    )
+    .bind(r.id, r.email, r.sub, r.name, r.invitedBy, r.invitedByName, r.pollHash, r.pollExpires, now)
+    .first<{ id: string; created_at: number }>();
+  if (ins) return { kind: "newly_pending", ...ins };
+  const cur = await db
+    .prepare(
+      `UPDATE access_requests SET poll_token_hash = ?2, poll_expires_at = ?3, google_sub = ?4
+        WHERE email = ?1 AND status = 'pending' RETURNING id, created_at`,
+    )
+    .bind(r.email, r.pollHash, r.pollExpires, r.sub)
+    .first<{ id: string; created_at: number }>();
+  return cur ? { kind: "already_pending", ...cur } : { kind: "decided_meanwhile" };
+}
+
+export async function refreshPendingRequest(db: DB, email: string, sub: string, pollHash: string, pollExpires: number): Promise<boolean> {
+  const r = await db
+    .prepare(`UPDATE access_requests SET poll_token_hash = ?2, poll_expires_at = ?3, google_sub = ?4 WHERE email = ?1 AND status = 'pending'`)
+    .bind(email, pollHash, pollExpires, sub)
+    .run();
+  return r.meta.changes > 0;
+}
+
+export interface PolledRequest {
+  email: string;
+  google_sub: string;
+  name: string;
+  invited_by_name: string;
+  status: AccessRequestStatus;
+}
+
+export async function requestByPoll(db: DB, pollHash: string, now: number): Promise<PolledRequest | null> {
+  return db
+    .prepare(`SELECT email, google_sub, name, invited_by_name, status FROM access_requests WHERE poll_token_hash = ?1 AND poll_expires_at > ?2`)
+    .bind(pollHash, now)
+    .first<PolledRequest>();
+}
+
+export async function consumeApproved(db: DB, pollHash: string, now: number): Promise<PolledRequest | null> {
+  return db
+    .prepare(
+      `UPDATE access_requests SET poll_token_hash = NULL, poll_expires_at = NULL
+        WHERE poll_token_hash = ?1 AND poll_expires_at > ?2 AND status = 'approved'
+        RETURNING email, google_sub, name, invited_by_name, status`,
+    )
+    .bind(pollHash, now)
+    .first<PolledRequest>();
+}
+
+export async function pendingRequests(db: DB): Promise<AccessRequest[]> {
+  const { results } = await db
+    .prepare(`SELECT id, email, name, invited_by_name, created_at FROM access_requests WHERE status = 'pending' ORDER BY created_at DESC, id DESC LIMIT 200`)
+    .all<AccessRequest>();
+  return results;
+}
+
+export interface DecidedRequest {
+  email: string;
+  name: string;
+  google_sub: string;
+}
+
+export type Decision = { kind: "decided"; request: DecidedRequest } | { kind: "already_decided" } | { kind: "missing" };
+
+async function decision(db: DB, id: string, row: DecidedRequest | null | undefined): Promise<Decision> {
+  if (row) return { kind: "decided", request: row };
+  const exists = (await db.prepare(`SELECT 1 AS x FROM access_requests WHERE id = ?1`).bind(id).first()) !== null;
+  return exists ? { kind: "already_decided" } : { kind: "missing" };
+}
+
+export async function approveRequest(db: DB, id: string, by: string, now: number): Promise<Decision> {
+  const [, decided] = await db.batch<DecidedRequest>([
+    db
+      .prepare(
+        `INSERT INTO allowed_emails (email, added_by, created_at)
+         SELECT email, ?2, ?3 FROM access_requests WHERE id = ?1 AND status = 'pending'
+         ON CONFLICT (email) DO NOTHING`,
+      )
+      .bind(id, by, now),
+    db
+      .prepare(
+        `UPDATE access_requests SET status = 'approved', decided_at = ?3, decided_by = ?2
+          WHERE id = ?1 AND status = 'pending' RETURNING email, name, google_sub`,
+      )
+      .bind(id, by, now),
+  ]);
+  return decision(db, id, decided?.results[0]);
+}
+
+export async function rejectRequest(db: DB, id: string, by: string, now: number): Promise<Decision> {
+  const row = await db
+    .prepare(
+      `UPDATE access_requests SET status = 'rejected', decided_at = ?3, decided_by = ?2
+        WHERE id = ?1 AND status = 'pending' RETURNING email, name, google_sub`,
+    )
+    .bind(id, by, now)
+    .first<DecidedRequest>();
+  return decision(db, id, row);
+}
+
+export async function allowAndApprove(db: DB, email: string, by: string, now: number): Promise<{ added: boolean; approved: DecidedRequest | null }> {
+  const [ins, upd] = await db.batch<DecidedRequest>([
+    db.prepare(`INSERT INTO allowed_emails (email, added_by, created_at) VALUES (?1, ?2, ?3) ON CONFLICT (email) DO NOTHING`).bind(email, by, now),
+    db
+      .prepare(
+        `UPDATE access_requests SET status = 'approved', decided_at = ?3, decided_by = ?2
+          WHERE email = ?1 AND status = 'pending' RETURNING email, name, google_sub`,
+      )
+      .bind(email, by, now),
+  ]);
+  return { added: (ins?.meta.changes ?? 0) > 0, approved: upd?.results[0] ?? null };
 }
 
 /**

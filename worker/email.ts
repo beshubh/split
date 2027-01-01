@@ -265,6 +265,63 @@ export async function sendInvite(env: EmailEnv, to: string, by: { name: string; 
   return r.ok;
 }
 
+export interface AccessRequestMail {
+  id: string;
+  email: string;
+  name: string;
+  google_sub: string;
+  invited_by_name: string;
+  created_at: number;
+}
+
+export interface Approved {
+  email: string;
+  name: string;
+  google_sub: string;
+}
+
+const isDevAccount = (sub: string) => sub.startsWith("dev:");
+
+export function renderAccessRequest(to: string, r: AccessRequestMail): Email {
+  const who = `${oneLine(r.name)} (${r.email})`;
+  const admin = `${APP_URL}/admin`;
+  const line = `${who} requested access to split via ${oneLine(r.invited_by_name)}'s invite link.`;
+  return {
+    to,
+    subject: `split: access request from ${oneLine(r.name)}`,
+    text: `${line}\n\nreview request: ${admin}\n`,
+    html: shell(`<p>${escapeHtml(line)}</p><p><a href="${admin}" style="color:#87560a">approve or reject</a></p>`),
+  };
+}
+
+export function renderAccessApproved(to: string, name: string): Email {
+  const greeting = oneLine(name) ? `hi ${oneLine(name)}, your request to join split has been approved.` : "your request to join split has been approved.";
+  return {
+    to,
+    subject: "split: access approved",
+    text: `${greeting}\n\nsign in with google as ${to}: ${APP_URL}\n`,
+    html: shell(
+      `<p>${escapeHtml(greeting)}</p><p>sign in with google as ${escapeHtml(to)}: <a href="${APP_URL}" style="color:#87560a">${APP_URL.replace("https://", "")}</a></p>`,
+    ),
+  };
+}
+
+export async function sendAccessRequest(env: EmailEnv, r: AccessRequestMail): Promise<void> {
+  const key = env.RESEND_API_KEY;
+  if (!key || isDevAccount(r.google_sub)) return;
+  for (const admin of adminEmails(env)) {
+    const res = await sendEmail(key, renderAccessRequest(admin, r), `access-request/${await sha256hex(`${r.id}:${r.created_at}:${admin}`)}`, fetch);
+    if (!res.ok) console.warn(`email: access request not sent (${res.error})`);
+  }
+}
+
+export async function sendAccessApproved(env: EmailEnv, a: Approved, now: number): Promise<void> {
+  const key = env.RESEND_API_KEY;
+  if (!key || isDevAccount(a.google_sub)) return;
+  const r = await sendEmail(key, renderAccessApproved(a.email, a.name), `access-approved/${await sha256hex(`${a.email}:${now}`)}`, fetch);
+  if (!r.ok) console.warn(`email: approval not sent (${r.error})`);
+}
+
 interface FlushResult {
   sent: number;
   failed: number;

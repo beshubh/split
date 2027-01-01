@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { getCookie } from "hono/cookie";
-import type { Allowlist, ApiErrorBody, Expense, Group, Me, MePatch, OAuthGrantsResponse, UsersResponse } from "../shared/api";
+import type { AccessApproveResponse, AccessLink, AccessRequestsResponse, Allowlist, ApiErrorBody, Expense, Group, Me, MePatch, OAuthGrantsResponse, UsersResponse } from "../shared/api";
 import { ACTIVITY_PAGE, LIMITS, SESSION_COOKIE } from "../shared/constants";
 import { isUuid, uuidv7 } from "../shared/id";
 import { normalizeInvite } from "../shared/invite";
@@ -9,9 +9,10 @@ import { adminEmails, isAdmin } from "./access";
 import { auth } from "./auth";
 import { newInviteCode, sha256hex } from "./crypto";
 import * as db from "./db";
-import { flushEmailQueue, sendInvite, unsubscribePage, verifyUnsubscribe } from "./email";
+import { flushEmailQueue, sendAccessApproved, sendInvite, unsubscribePage, verifyUnsubscribe } from "./email";
 import { ApiError, badRequest, notFound } from "./errors";
 import { fxRates } from "./fx";
+import { createLink, MAX_LIVE_LINKS_PER_USER, publicAccessRoutes } from "./invites";
 import { mcp } from "./mcp";
 import { devLogin, oauth } from "./oauth";
 import { PRIVACY_HTML } from "./privacy";
@@ -91,6 +92,7 @@ app.use("*", async (c, next) => {
 });
 
 app.route("/auth", auth);
+app.route("/", publicAccessRoutes);
 
 async function sessionUser(c: C): Promise<Required<Me> | null> {
   const token = getCookie(c, SESSION_COOKIE);
@@ -120,10 +122,13 @@ admin.post("/allowlist", async (c) => {
   const email = ok(rules.email((await json(c)).email), "email");
   if (isAdmin(c.env, email)) throw badRequest("that's an admin: admins can always sign in");
   const by = c.get("user");
+  const byEmail = rules.normalizeEmail(by.email);
   const now = Date.now();
-  // Only someone new on the list gets the invite email, sent after the response.
-  if (await db.allowEmail(c.env.DB, email, rules.normalizeEmail(by.email), now)) {
-    c.executionCtx.waitUntil(sendInvite(c.env, email, { name: by.name, email: rules.normalizeEmail(by.email) }, now));
+  const { added, approved } = await db.allowAndApprove(c.env.DB, email, byEmail, now);
+  if (approved) {
+    c.executionCtx.waitUntil(sendAccessApproved(c.env, approved, now));
+  } else if (added) {
+    c.executionCtx.waitUntil(sendInvite(c.env, email, { name: by.name, email: byEmail }, now));
   }
   return c.json(await allowlist(c));
 });
@@ -133,6 +138,37 @@ admin.delete("/allowlist/:email", async (c) => {
   if (isAdmin(c.env, email)) throw badRequest("admins can't be removed: they're set in ADMIN_EMAILS");
   await db.disallowEmail(c.env.DB, email);
   return c.json(await allowlist(c));
+});
+
+const requests = async (c: C) => db.pendingRequests(c.env.DB);
+
+admin.get("/access-requests", async (c) => c.json({ requests: await requests(c) } satisfies AccessRequestsResponse));
+
+function decided(d: db.Decision): db.DecidedRequest | null {
+  switch (d.kind) {
+    case "decided":
+      return d.request;
+    case "already_decided":
+      return null;
+    case "missing":
+      throw notFound("no such request");
+    default: {
+      const never: never = d;
+      return never;
+    }
+  }
+}
+
+admin.post("/access-requests/:id/approve", async (c) => {
+  const now = Date.now();
+  const r = decided(await db.approveRequest(c.env.DB, uuidParam(c.req.param("id")), rules.normalizeEmail(c.get("user").email), now));
+  if (r) c.executionCtx.waitUntil(sendAccessApproved(c.env, r, now));
+  return c.json({ requests: await requests(c), allowlist: await allowlist(c) } satisfies AccessApproveResponse);
+});
+
+admin.post("/access-requests/:id/reject", async (c) => {
+  decided(await db.rejectRequest(c.env.DB, uuidParam(c.req.param("id")), rules.normalizeEmail(c.get("user").email), Date.now()));
+  return c.json({ requests: await requests(c) } satisfies AccessRequestsResponse);
 });
 
 app.route("/admin", admin);
@@ -202,6 +238,20 @@ app.post("/sync", async (c) => {
 });
 
 app.get("/me", (c) => c.json(c.get("user")));
+
+app.post("/access-links", async (c) => {
+  const r = await createLink(c.env.DB, c.get("user").id);
+  switch (r.kind) {
+    case "created":
+      return c.json(r.link satisfies AccessLink, 201);
+    case "cap_reached":
+      throw new ApiError(429, "too_many_links", `you can have at most ${MAX_LIVE_LINKS_PER_USER} invite links working at once`);
+    default: {
+      const never: never = r;
+      return never;
+    }
+  }
+});
 
 app.patch("/me", async (c) => {
   const body = await json(c);

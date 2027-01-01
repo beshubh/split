@@ -4,13 +4,15 @@
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { Hono } from "hono";
-import { LIMITS, SESSION_COOKIE, SESSION_DAYS } from "../shared/constants";
+import { LIMITS, SESSION_COOKIE } from "../shared/constants";
 import { uuidv7 } from "../shared/id";
 import { normalizeEmail } from "../shared/rules";
 import { mayEnter } from "./access";
 import { fromB64url, randomToken, sha256b64url, sha256hex } from "./crypto";
 import * as db from "./db";
 import { ApiError } from "./errors";
+import { findLink, invitePath, type Requester, waitForApproval } from "./invites";
+import { clearPending, secure, startSession } from "./session";
 
 type Env = { Bindings: CloudflareBindings };
 
@@ -37,19 +39,9 @@ export const isLocalHost = (url: string) => {
   return h === "localhost" || h === "127.0.0.1" || h === "[::1]";
 };
 
-const secure = (c: Context) => new URL(c.req.url).protocol === "https:";
-
-async function startSession(c: Context<Env>, userId: string) {
-  const token = randomToken(32);
-  const now = Date.now();
-  await db.createSession(c.env.DB, await sha256hex(token), userId, now, now + SESSION_DAYS * 864e5);
-  setCookie(c, SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: secure(c),
-    sameSite: "Lax",
-    path: "/",
-    maxAge: SESSION_DAYS * 86400,
-  });
+export function landingAfterSignIn(next: string | undefined | null): string {
+  const n = safeNext(next);
+  return /^\/(?:invite(?:[/?#]|$)|waiting(?:[/?#]|$))/.test(n) ? "/" : n;
 }
 
 interface OAuthTx {
@@ -57,6 +49,19 @@ interface OAuthTx {
   verifier: string;
   nonce: string;
   next: string;
+  invite?: string;
+}
+
+function isOAuthTx(v: unknown): v is OAuthTx {
+  if (typeof v !== "object" || v === null) return false;
+  const o: Record<string, unknown> = { ...v };
+  return (
+    typeof o.state === "string" &&
+    typeof o.verifier === "string" &&
+    typeof o.nonce === "string" &&
+    typeof o.next === "string" &&
+    (o.invite === undefined || typeof o.invite === "string")
+  );
 }
 
 interface IdTokenClaims {
@@ -81,6 +86,30 @@ const displayName = (name: string | undefined, email: string) => {
   return n.slice(0, LIMITS.userName);
 };
 
+async function signInAndRedirect(c: Context<Env>, who: Requester, next: string | undefined) {
+  const userId = await db.upsertUser(c.env.DB, { id: uuidv7(), sub: who.sub, email: who.email, name: who.name }, Date.now());
+  await startSession(c, userId);
+  return c.redirect(landingAfterSignIn(next), 302);
+}
+
+async function admitOrWait(c: Context<Env>, who: Requester, invite: string | undefined, next: string | undefined): Promise<Response> {
+  const email = normalizeEmail(who.email);
+  if (await mayEnter(c.env, email)) return signInAndRedirect(c, who, next);
+  const outcome = await waitForApproval(c, { ...who, email }, invite);
+  switch (outcome.kind) {
+    case "waiting":
+      return c.redirect("/waiting", 302);
+    case "back_to_invite":
+      return c.redirect(invitePath(outcome.token), 302);
+    case "not_invited":
+      return toLogin(c, "not_invited", next, { email });
+    default: {
+      const never: never = outcome;
+      return never;
+    }
+  }
+}
+
 /** Back to the login screen with what went wrong, keeping where they were going (e.g. an invite link). */
 function toLogin(c: Context<Env>, error: string, next?: string, extra: Record<string, string> = {}) {
   const q = new URLSearchParams({ error, ...extra });
@@ -93,7 +122,9 @@ export const auth = new Hono<Env>();
 
 auth.get("/google", async (c) => {
   if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET) throw new ApiError(500, "not_configured", "Google sign-in isn't configured yet");
-  const tx: OAuthTx = { state: randomToken(16), verifier: randomToken(32), nonce: randomToken(16), next: safeNext(c.req.query("next")) };
+  const invite = c.req.query("invite");
+  if (invite !== undefined && (await findLink(c.env.DB, invite, Date.now())).kind !== "live") return c.redirect(invitePath(invite), 302);
+  const tx: OAuthTx = { state: randomToken(16), verifier: randomToken(32), nonce: randomToken(16), next: safeNext(c.req.query("next")), invite };
   const origin = new URL(c.req.url).origin;
   const url = new URL(GOOGLE_AUTH);
   url.search = new URLSearchParams({
@@ -120,12 +151,14 @@ auth.get("/google", async (c) => {
 auth.get("/callback", async (c) => {
   const raw = getCookie(c, OAUTH_COOKIE);
   deleteCookie(c, OAUTH_COOKIE, { path: "/api/auth", secure: secure(c) });
-  let tx: OAuthTx;
+  let parsed: unknown;
   try {
-    tx = JSON.parse(atob(raw ?? "")) as OAuthTx;
+    parsed = JSON.parse(atob(raw ?? ""));
   } catch {
-    return c.redirect("/login?error=expired", 302);
+    parsed = null;
   }
+  if (!isOAuthTx(parsed)) return c.redirect("/login?error=expired", 302);
+  const tx = parsed;
   const code = c.req.query("code");
   if (c.req.query("error") || !code) return toLogin(c, "cancelled", tx.next);
   if (!tx.state || c.req.query("state") !== tx.state) return toLogin(c, "state", tx.next);
@@ -168,24 +201,15 @@ auth.get("/callback", async (c) => {
   )
     return toLogin(c, "token", tx.next);
 
-  const email = normalizeEmail(claims.email);
-  if (!(await mayEnter(c.env, email))) {
-    return toLogin(c, "not_invited", tx.next, { email });
-  }
-
-  const userId = await db.upsertUser(
-    c.env.DB,
-    { id: uuidv7(), sub: claims.sub, email: claims.email, name: displayName(claims.name, claims.email) },
-    Date.now(),
-  );
-  await startSession(c, userId);
-  return c.redirect(safeNext(tx.next), 302);
+  return admitOrWait(c, { sub: claims.sub, email: claims.email, name: displayName(claims.name, claims.email) }, tx.invite, tx.next);
 });
 
 /** Local development only: DEV_AUTH=1 in .dev.vars AND a localhost host. Anything else is a 404. */
 auth.get("/dev", async (c) => {
   if (c.env.DEV_AUTH !== "1" || !isLocalHost(c.req.url)) throw new ApiError(404, "not_found", "no such route");
-  const email = (c.req.query("email") ?? "dev@example.com").toLowerCase().slice(0, 100);
+  const email = normalizeEmail(c.req.query("email") ?? "dev@example.com").slice(0, 100);
+  const invite = c.req.query("invite");
+  if (invite !== undefined) return admitOrWait(c, { sub: `dev:${email}`, email, name: displayName(c.req.query("name"), email) }, invite, c.req.query("next"));
   const userId = await db.upsertUser(
     c.env.DB,
     { id: uuidv7(), sub: `dev:${email}`, email, name: displayName(c.req.query("name"), email) },
@@ -200,5 +224,6 @@ auth.post("/logout", async (c) => {
   const token = getCookie(c, SESSION_COOKIE);
   if (token) await db.deleteSession(c.env.DB, await sha256hex(token));
   deleteCookie(c, SESSION_COOKIE, { path: "/", secure: secure(c) });
+  clearPending(c);
   return c.json({ ok: true });
 });

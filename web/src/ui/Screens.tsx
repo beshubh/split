@@ -1,17 +1,18 @@
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
-import type { Activity, Allowlist, Expense, InvitePreview, MePatch, OAuthGrant, OAuthGrantsResponse } from "../../../shared/api";
+import type { AccessApproveResponse, AccessRequest, AccessRequestsResponse, Activity, Allowlist, Expense, InvitePreview, MePatch, OAuthGrant, OAuthGrantsResponse } from "../../../shared/api";
 import { APP_NAME } from "../../../shared/constants";
 import { formatInvite, normalizeInvite } from "../../../shared/invite";
 import { describeActivity } from "../../../shared/activity";
 import { formatMoney } from "../../../shared/money";
 import * as rules from "../../../shared/rules";
 import { addMember, joinInvite, previewInvite, removeMember, rotateInvite, updateGroup, updateMe } from "../store/actions";
-import { api } from "../store/api";
+import { api, type ApiResult } from "../store/api";
 import { settleConflict } from "../store/outbox";
 import { sessionReady } from "../store/session";
 import { cachedActivity, signOut, syncNow } from "../store/sync";
 import { appUsers, conflicts, groups, groupView, me, memberName, members, outboxCount, say } from "../store/state";
+import { copy, DevSignIn, InviteLinkPane } from "./Access";
 import { Band, Btn, Empty, Field, Logo, Money, Pane, Rule, Status, Top } from "./components";
 import { dayLabel } from "./format";
 import { canPrompt, installHint, iosBrowser, isIos, openInstall, promptInstall, standalone } from "./install";
@@ -22,14 +23,6 @@ import { navigate, scrollRef } from "./router";
 import { suggest } from "./suggest";
 import { refreshUsers } from "../store/users";
 
-async function copy(text: string, what: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    say(`${what} copied`);
-  } catch {
-    say(text, 6000);
-  }
-}
 
 export function InfoScreen({ gid }: { gid: string }) {
   const { v, state } = useGroup(gid);
@@ -647,6 +640,7 @@ export function MeScreen() {
             </span>
           </button>
         </Pane>
+        <InviteLinkPane />
         <ConnectedApps />
         {!standalone && hint && (
           <Pane title="app">
@@ -738,6 +732,8 @@ export function AdminScreen() {
         <Band path="~/admin" title="admin" backTo="/" right={<Status />}>
           <div class="band-sub">who can sign in</div>
         </Band>
+        <PendingRequests />
+        <InviteLinkPane />
         <AccessSection />
       </main>
     </div>
@@ -745,6 +741,79 @@ export function AdminScreen() {
 }
 
 const allowlistCache = signal<Allowlist | null>(null);
+const requestsCache = signal<AccessRequest[]>([]);
+
+function loadRequests() {
+  void api<AccessRequestsResponse>("GET", "/admin/access-requests").then((r) => r.ok && (requestsCache.value = r.data.requests));
+}
+
+function PendingRequests() {
+  const list = requestsCache.value;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    loadRequests();
+    const onShow = () => document.visibilityState === "visible" && loadRequests();
+    document.addEventListener("visibilitychange", onShow);
+    addEventListener("focus", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      removeEventListener("focus", onShow);
+    };
+  }, []);
+
+  const decided = <T extends AccessRequestsResponse>(r: ApiResult<T>): r is Extract<ApiResult<T>, { ok: true }> => {
+    setBusy(null);
+    if (!r.ok) {
+      setErr(r.status === 0 ? "an internet connection is required." : r.message);
+      return false;
+    }
+    setErr("");
+    requestsCache.value = r.data.requests;
+    return true;
+  };
+  const approve = async (req: AccessRequest) => {
+    setBusy(req.id);
+    const r = await api<AccessApproveResponse>("POST", `/admin/access-requests/${req.id}/approve`);
+    if (!decided(r)) return;
+    allowlistCache.value = r.data.allowlist;
+    say(`${req.email} approved`);
+  };
+  const reject = async (req: AccessRequest) => {
+    setBusy(req.id);
+    if (decided(await api<AccessRequestsResponse>("POST", `/admin/access-requests/${req.id}/reject`))) say(`${req.email} rejected`);
+  };
+
+  if (!list.length && !err) return null;
+  return (
+    <Pane title={`pending requests (${list.length})`}>
+      {list.map((req) => (
+        <div class="kv person" key={req.id}>
+          <span>
+            <span class="nm">{req.name}</span>
+            <span class="sub">
+              {req.email} · invited by {req.invited_by_name}
+            </span>
+          </span>
+          <span class="r">
+            <Btn primary disabled={busy === req.id} label={`approve ${req.email}`} onClick={() => void approve(req)}>
+              approve
+            </Btn>
+            <Btn danger disabled={busy === req.id} label={`reject ${req.email}`} onClick={() => void reject(req)}>
+              reject
+            </Btn>
+          </span>
+        </div>
+      ))}
+      {err && (
+        <p class="neg" role="alert">
+          {err}
+        </p>
+      )}
+    </Pane>
+  );
+}
 
 /**
  * Admins only: who can sign in. Talks to the server directly (it needs a connection):
@@ -771,6 +840,7 @@ function AccessSection() {
     setBusy(false);
     if (!r.ok) return failed(r);
     allowlistCache.value = r.data;
+    loadRequests();
     setEmail("");
     setErr("");
     say(`${v.value} can sign in now`);
@@ -850,12 +920,10 @@ function AccessSection() {
 }
 
 export function LoginScreen({ next }: { next: string }) {
-  const [devName, setDevName] = useState("");
   const params = new URLSearchParams(location.search);
   const error = params.get("error");
   const notInvited = error === "not_invited";
   const rejected = (params.get("email") ?? "").slice(0, 254);
-  const local = ["localhost", "127.0.0.1"].includes(location.hostname);
   return (
     <div class="screen">
       <main class="scroll" style={{ paddingTop: "calc(var(--safe-top) + 15vh)" }}>
@@ -894,20 +962,7 @@ export function LoginScreen({ next }: { next: string }) {
           <p class="dim" style={{ marginTop: "20px" }}>
             <a href="/privacy">privacy policy</a>
           </p>
-          {local && (
-            <form
-              style={{ marginTop: "32px" }}
-              onSubmit={(e) => {
-                e.preventDefault();
-                const n = devName.trim() || "dev";
-                location.href = `/api/auth/dev?email=${encodeURIComponent(`${n.toLowerCase()}@dev.local`)}&name=${encodeURIComponent(n)}&next=${encodeURIComponent(next)}`;
-              }}
-            >
-              <Rule label="local dev" />
-              <Field aria-label="dev name" value={devName} placeholder="asha" onInput={(e) => setDevName((e.target as HTMLInputElement).value)} />
-              <Btn type="submit">dev sign in</Btn>
-            </form>
-          )}
+          <DevSignIn query={{ next }} />
         </div>
       </main>
     </div>

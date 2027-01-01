@@ -20,6 +20,10 @@ export const SYNC_GROUPS_PER_RESPONSE = 20;
 export const SESSION_COOKIE = `${APP_NAME}_sid`;
 export const SESSION_DAYS = 90;
 
+export const ACCESS_LINK_MINUTES = 15;
+export const PENDING_COOKIE = `${APP_NAME}_pending`;
+export const PENDING_DAYS = 7;
+
 /** Short tags, at most 5 characters so they line up in the ledger. */
 export const CATEGORIES = ["food", "cab", "rent", "shop", "trip", "fun", "bills", "misc"] as const;
 export type Category = (typeof CATEGORIES)[number];

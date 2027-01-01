@@ -1,4 +1,5 @@
 import { loaded, me, toast } from "../store/state";
+import { InviteScreen, WaitingScreen } from "./Access";
 import { ExpenseSheet } from "./ExpenseSheet";
 import { GroupScreen, Missing } from "./Group";
 import { Home, NewGroupSheet } from "./Home";
@@ -25,6 +26,10 @@ function renderScreen(r: Route) {
       return <ActivityScreen gid={r.gid} />;
     case "join":
       return <JoinScreen code={r.code} />;
+    case "invite":
+      return <InviteScreen token={r.token} />;
+    case "waiting":
+      return <WaitingScreen />;
     case "me":
       return <MeScreen />;
     case "admin":
@@ -56,6 +61,14 @@ function renderSheet(r: Route) {
 export function App() {
   const r = route.value;
   if (!loaded.value) return null;
+  if (!me.value && (r.s === "invite" || r.s === "waiting")) {
+    return (
+      <>
+        <UpdateBar />
+        {r.s === "invite" ? <InviteScreen token={r.token} /> : <WaitingScreen />}
+      </>
+    );
+  }
   if (!me.value || r.s === "login") {
     const next = r.s === "login" ? (new URLSearchParams(location.search).get("next") ?? "/") : path.value;
     return (

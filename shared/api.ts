@@ -93,6 +93,39 @@ export interface Allowlist {
   allowed: AllowedEmail[];
 }
 
+/** POST /api/access-links (201): a new app invite link; the token is shown this once. */
+export interface AccessLink {
+  token: string;
+  expires_at: number;
+}
+
+/** GET /api/access-links/{token}: who made the link, and until when it works. */
+export interface AccessLinkPreview {
+  invited_by: string;
+  expires_at: number;
+}
+
+export type AccessRequestStatus = "pending" | "approved" | "rejected";
+
+/** GET /api/access-request/status: this browser's request, if it has one ("none" otherwise). */
+export type AccessRequestState = { status: "none" } | { status: AccessRequestStatus; email: string; invited_by: string };
+
+export interface AccessRequest {
+  id: string;
+  email: string;
+  name: string;
+  invited_by_name: string;
+  created_at: number;
+}
+
+export interface AccessRequestsResponse {
+  requests: AccessRequest[];
+}
+
+export interface AccessApproveResponse extends AccessRequestsResponse {
+  allowlist: Allowlist;
+}
+
 export interface SyncRequest {
   groups: Record<string, number>;
 }

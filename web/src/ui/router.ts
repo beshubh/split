@@ -15,6 +15,8 @@ export type Route =
   | { s: "install" }
   | { s: "conflicts" }
   | { s: "join"; code?: string }
+  | { s: "invite"; token: string }
+  | { s: "waiting" }
   | { s: "group"; gid: string; sheet?: { k: "add" } | { k: "edit"; eid: string } | { k: "pay"; from: string; to: string } }
   | { s: "settle"; gid: string; pay?: { from: string; to: string } }
   | { s: "info"; gid: string }
@@ -48,6 +50,8 @@ function parse(path: string): Route {
   if (a === "admin") return { s: "admin" };
   if (a === "install") return { s: "install" };
   if (a === "conflicts") return { s: "conflicts" };
+  if (a === "invite" && b && !c) return { s: "invite", token: safeDecode(b) };
+  if (a === "waiting" && !b) return { s: "waiting" };
   if (a === "join") return b ? { s: "join", code: safeDecode(b) } : { s: "join" };
   if (a === "g" && b) {
     if (!c) return { s: "group", gid: b };
