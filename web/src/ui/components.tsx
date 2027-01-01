@@ -50,6 +50,17 @@ export function Money(p: { v: number; cur: string; sign?: boolean; class?: strin
   );
 }
 
+/** A small amber count of things waiting on you; nothing at zero. */
+export function Count(p: { n: number; what: string }) {
+  if (p.n === 0) return null;
+  return (
+    <span class="cnt">
+      {p.n}
+      <span class="sr"> {p.what}</span>
+    </span>
+  );
+}
+
 /** "── label ──────". The line is decoration; the label is read out. */
 export function Rule(p: { label?: string; class?: string }) {
   return (

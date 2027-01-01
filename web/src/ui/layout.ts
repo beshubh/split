@@ -11,7 +11,7 @@ function media(q: string) {
   return s;
 }
 
-/** Tablet and up: a groups sidebar beside the screens (a rail of monograms below 1024 px). */
+/** Tablet and up: a groups sidebar beside the screens, and home without its own list of them. */
 export const wide = media("(min-width: 768px)");
-/** Desktop: group screens get a balances column, the ledger is a one-line table, sheets open from the right. */
+/** Desktop: home and group screens get a third column, the ledger is a one-line table, sheets open from the right. */
 export const desk = media("(min-width: 1200px)");

@@ -1,5 +1,8 @@
+import { useEffect } from "preact/hooks";
+import { watchRequests } from "../store/access";
 import { loaded, me, toast } from "../store/state";
 import { InviteScreen, WaitingScreen } from "./Access";
+import { AdminScreen } from "./Admin";
 import { ExpenseSheet } from "./ExpenseSheet";
 import { GroupScreen, Missing } from "./Group";
 import { Home, NewGroupSheet } from "./Home";
@@ -7,7 +10,7 @@ import { installOpen } from "./install";
 import { InstallSheet } from "./InstallSheet";
 import { desk, wide } from "./layout";
 import { anim, path, route, type Route, screenKey, stack } from "./router";
-import { ActivityScreen, AdminScreen, ConflictsScreen, InfoScreen, InstallScreen, JoinScreen, LoginScreen, MeScreen } from "./Screens";
+import { ActivityScreen, ConflictsScreen, InfoScreen, InstallScreen, JoinScreen, LoginScreen, MeScreen } from "./Screens";
 import { PaySheet, SettleScreen } from "./Settle";
 import { Side } from "./Side";
 import { UpdateBar } from "./update";
@@ -60,6 +63,8 @@ function renderSheet(r: Route) {
 
 export function App() {
   const r = route.value;
+  const admin = me.value?.is_admin === true;
+  useEffect(() => (admin ? watchRequests() : undefined), [admin]);
   if (!loaded.value) return null;
   if (!me.value && (r.s === "invite" || r.s === "waiting")) {
     return (

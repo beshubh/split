@@ -9,6 +9,20 @@ export function dayLabel(d: string): string {
   return Number(y) === new Date().getFullYear() ? label : `${label} ${y}`;
 }
 
+/** A moment as this device's calendar day: "2026-12-28". */
+export function dayOf(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** "just now", "4 min ago", "3 h ago", then the day. */
+export function ago(ms: number, now = Date.now()): string {
+  const min = Math.floor((now - ms) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  return min < 24 * 60 ? `${Math.floor(min / 60)} h ago` : dayLabel(dayOf(ms));
+}
+
 const GUESS: [RegExp, Category][] = [
   [/\b(cab|uber|ola|auto|taxi|metro|bus|train|petrol|fuel|parking|toll|rapido|airport)\b/i, "cab"],
   [/\b(rent|deposit|maintenance|villa|hotel|airbnb|stay|room|hostel)\b/i, "rent"],

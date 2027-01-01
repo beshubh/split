@@ -61,6 +61,8 @@ This runs `.claude/skills/verify-split/journeys/<journey>.spec.ts` with Playwrig
 | `expenses` | add (equal split), edit, delete; balance and history follow; server rows match |
 | `multi-currency` | EUR in an INR group: picker search, converted line, card-total override, exact split in euros, other person sees it, reopen refills |
 | `settle-up` | suggested payment squares both people (checked on the server) |
+| `home-wide` | home across groups at every width, settling a debt from home, offline in the narrow sidebar |
+| `admin-invites` | two people ask for access; the admin approves one and rejects the other; the admin screen at every width |
 | `offline-sync` | add while offline (status `offline · 1`), reconnect, reaches the server exactly once, other person sees it |
 
 To prove something new, add a journey file in `journeys/` (it must end in `.spec.ts`) and import:
@@ -99,7 +101,8 @@ Stable handles (prefer these over text and position):
   - add by name: `#addname` then `btn(page, "add")`.
 - **Settle:** suggestion rows `a.row` (e.g. `you → bo`), amount `#pay-amt`, `btn(page, "record payment")`.
 - **Status:** `.layer.active .status` (`ok`, `offline · N`, `N waiting`, `syncing`, `retrying`, `N conflicts`, `signed out`).
-- **Wider screens** (`desktop-layout` journey): from 768 px a sidebar `.side` (groups `.side .row.grp`, the open one `.on`; "+ new group" in `.side-foot`); from 1024 px the status is only `.side .status`; from 1200 px the group's third column `.aside`, the one-line ledger (`.ledger-head`, cells `.entry .pay`, `.entry .tot`), sheets as a right-hand drawer, and settle up's payment form inline (`.pay-inline`). The phone helpers `signIn` and `btn(page, "+ new group")` assume the phone layout.
+- **Wider screens** (`desktop-layout`, `home-wide`): from 768 px a sidebar `.side` lists the groups (`.side .row.grp`, the open one `.on`), `.side .nav` has home and, for admins, admin with a count (`.side-admin .cnt`), "+ new group" is in `.side-foot`, and the status is only `.side .status`. Home doesn't list the groups there: it has `.debt` rows (panes `you owe` and `owed to you`) and entries from every group (`.home .entry`, the group in `.where`). From 1200 px home and groups have a third column `.aside`, the group ledger is one line an entry (`.ledger-head`, cells `.entry .pay`, `.entry .tot`), sheets open as a right-hand drawer, and settle up's payment form is inline (`.pay-inline`). The phone helper `btn(page, "+ new group")` assumes the phone layout.
+- **Admin and app invites** (`admin-invites`): requests `.req`, allowed accounts `.access .kv`, the link `.invite-url`. A guest's pages are one pane in `.gate`, with an `h1.lead`.
 - **Routes:** `/`, `/g/<id>`, `/g/<id>/info`, `/g/<id>/settle`, `/g/<id>/activity`, `/g/<id>/e/<eid>`, `/join/<code>`, `/me`, `/admin`.
 
 ## Evidence
@@ -134,5 +137,5 @@ Report a journey as passed only when `drive` prints `PASSED` (exit 0). On failur
 
 - **The production build and service worker** (install, offline app shell, update bar): `tests/e2e/pwa.prod.spec.ts` and `perf.prod.spec.ts`, served by `vite preview` on 4180. The dev instance has no service worker, so a cold offline reload of a page fails there. Go offline only after the page has loaded, as `offline-sync` does.
 - **Google sign-in:** needs real Google, so use the dev login instead. The callback is tested with a stub in `tests/api` and `tests/e2e/oauth.spec.ts`.
-- **The admin allowlist, email notifications, and the MCP server / OAuth 2.1 endpoints (`/mcp`, `/oauth/*`, `/.well-known/*`):** reachable on the instance with `curl`, but no journey is mapped yet.
+- **Email notifications and the MCP server / OAuth 2.1 endpoints (`/mcp`, `/oauth/*`, `/.well-known/*`):** reachable on the instance with `curl`, but no journey is mapped yet.
 - **The API alone:** `tests/api` (vitest inside workerd) is faster for pure server behaviour.

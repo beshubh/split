@@ -1051,6 +1051,8 @@ p {
 }
 .grp .nm {
   display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 16px;
   font-weight: 700;
 }
@@ -1342,6 +1344,30 @@ p {
 }
 
 /* invite and join */
+.linkline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+.pane .linkline .url {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--fg);
+}
+.exp {
+  color: var(--dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.linkline + .actions .btn.primary {
+  flex: 1;
+  justify-content: space-between;
+}
 .pane .say {
   margin: 0 0 2px;
 }
@@ -1370,11 +1396,6 @@ p {
 }
 .links .end {
   margin-left: auto;
-}
-.codebox {
-  margin-top: 8px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--line);
 }
 .invite-card {
   margin: 16px 0 4px;
@@ -1506,6 +1527,186 @@ p {
   font-size: 12px;
   font-weight: 700;
 }
+.cnt {
+  min-width: 20px;
+  padding: 0 5px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+
+/* admin: someone asking for access. The keys drop below the text when there's no room beside it. */
+.req {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+.req + .req {
+  box-shadow: inset 0 1px 0 var(--line);
+}
+.req .ini {
+  flex: none;
+}
+.req .who {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.req .nm {
+  display: block;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.req .sub {
+  display: block;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.req .keys {
+  display: flex;
+  gap: 8px;
+}
+.access .kv {
+  min-height: 60px;
+}
+@media (max-width: 559.98px) {
+  .req .ini,
+  .access .ini {
+    display: none;
+  }
+  .access .kv.person {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .req .keys {
+    flex: 1 1 100%;
+  }
+  .req .keys .btn {
+    flex: 1;
+  }
+  .req .keys .btn.primary {
+    justify-content: space-between;
+  }
+}
+
+/* home: someone to settle with */
+.debt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 54px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  text-decoration: none;
+}
+.debt + .debt {
+  box-shadow: inset 0 1px 0 var(--line);
+}
+.debt .who {
+  flex: 1;
+  min-width: 0;
+}
+.debt .nm {
+  display: block;
+  font-weight: 700;
+  line-height: 20px;
+}
+.debt .sub {
+  display: block;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 18px;
+}
+.debt .num {
+  font-size: 14px;
+  font-weight: 700;
+}
+.debt:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.debt:active {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+@media (hover: hover) {
+  .debt:hover,
+  .side .nav:not(.on):hover {
+    background: color-mix(in srgb, var(--fg) 6%, transparent);
+  }
+}
+
+/* the pages a guest sees: one pane, centred */
+.gate-scroll {
+  padding-top: calc(var(--safe-top) + clamp(32px, 9vh, 96px));
+}
+.gate {
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+}
+.gate > .ascii.acc {
+  margin-bottom: 12px;
+}
+.gate > .pane {
+  padding: 24px 20px 20px;
+}
+.gate .lead {
+  margin: 0 0 8px;
+  font-size: 19px;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.gate .dim {
+  overflow-wrap: anywhere;
+}
+.gate .pane .btn.wide {
+  margin: 16px 0 4px;
+}
+.gate .foot {
+  margin: 16px 0 0;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+  color: var(--dim);
+  font-size: 13px;
+}
+.gate .foot .fg {
+  color: var(--fg);
+}
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.steps li {
+  display: grid;
+  grid-template-columns: 4ch minmax(0, 1fr);
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+.steps .done > :first-child {
+  color: var(--pos);
+}
+.steps .now {
+  color: var(--accent);
+  font-weight: 700;
+}
+@media (max-width: 559.98px) {
+  .gate .actions .btn {
+    flex: 1 1 100%;
+  }
+}
+@media (min-width: 768px) {
+  .gate-scroll {
+    padding-top: calc(var(--safe-top) + clamp(32px, 20vh, 200px));
+  }
+}
+
 .add-row {
   display: flex;
   align-items: flex-end;
@@ -1561,19 +1762,8 @@ p {
   margin-left: 0;
 }
 .invite-url {
-  margin: 0;
   user-select: all;
   -webkit-user-select: all;
-}
-.codebox .code {
-  font-size: 20px;
-  white-space: nowrap;
-}
-.codebox .r .btn {
-  padding: 0 6px;
-}
-.codebox .r {
-  flex-wrap: wrap;
 }
 .btn.show-code {
   margin-top: 6px;
@@ -2013,8 +2203,8 @@ p {
 }
 
 /* ---------- wider screens ----------
-   A phone gets everything above, untouched. From 768 px a groups sidebar sits beside the screens
-   (a rail of monograms until 1024 px); from 1200 px group screens get a third column, the ledger is
+   A phone gets everything above, untouched. From 768 px a groups sidebar sits beside the screens;
+   from 1200 px home and group screens get a third column, the ledger is
    one line per entry in columns, and sheets open from the right. Breakpoints: ui/layout.ts. */
 
 .shell {
@@ -2052,34 +2242,34 @@ p {
     font-size: 17px;
   }
 
+  /* The sidebar: home, the groups with where you stand in each, admin, and the group actions. */
   .side {
     flex: none;
     display: flex;
     flex-direction: column;
-    width: 76px;
+    width: 240px;
     padding-top: var(--safe-top);
     border-right: 1px solid var(--line);
     background: var(--bg);
     overflow: hidden;
   }
-  /* The groups scroll; the logo, the total and the foot stay put. */
-  .side-list {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow: hidden auto;
-    scrollbar-width: thin;
-  }
-  .side .grp .nm,
-  .home .grps .nm {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .side .logo {
+  .side-top {
     display: flex;
     align-items: center;
     gap: 2px;
-    min-height: 44px;
+    padding: 10px 10px 4px 14px;
+  }
+  /* A longer status ("offline · 3") takes its room from the logo's cursor, which wraps out of sight. */
+  .side .logo {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 2px;
+    min-width: 0;
+    height: 44px;
+    line-height: 44px;
+    overflow: hidden;
     color: var(--accent);
     font-size: 20px;
     font-weight: 700;
@@ -2091,165 +2281,57 @@ p {
     flex: none;
     width: 0.55em;
     height: 1.05em;
+    margin: calc((44px - 1.05em) / 2) 0;
     background: var(--accent);
   }
-  .side .row.grp.on {
-    background: color-mix(in srgb, var(--fg) 9%, transparent);
-  }
-  .side-foot {
+  .side .status {
     flex: none;
-    display: flex;
-    gap: 8px;
-    border-top: 1px solid var(--line);
-    padding-bottom: calc(12px + var(--safe-bottom));
-  }
-
-  /* home: the groups as cards; the sidebar has the actions */
-  .home .grps {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 12px;
-    margin-top: 8px;
-  }
-  .home .grps .row.grp {
-    margin: 0;
-    padding: 14px;
-    min-height: 88px;
-    border: 1px solid var(--line);
-    box-shadow: none;
-  }
-  .home .total .n {
-    font-size: 48px;
-  }
-  .home .scroll {
-    padding-bottom: 32px;
-  }
-  .home > .top {
-    padding-top: calc(var(--safe-top) + 20px);
-    padding-bottom: 4px;
-  }
-  .home > .top h1 {
-    padding-left: 4px;
-    font-size: 28px;
-    line-height: 36px;
-  }
-}
-
-/* tablet portrait: a rail of monograms */
-@media (min-width: 768px) and (max-width: 1023.98px) {
-  .side-top {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    padding: 10px 0 8px;
-  }
-  .side .logo {
-    padding: 0 12px;
-  }
-  /* Kept for screen readers and the tooltip, not drawn. */
-  .side-lbl,
-  .side .row.grp > .ell,
-  .side .row.grp > .r {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+    gap: 0.5ch;
+    padding: 0 4px;
+    font-size: 12px;
     white-space: nowrap;
   }
-  .side .status {
-    font-size: 0;
-    gap: 0;
-  }
-  .side .status .dot {
-    font-size: 15px;
-  }
-  .side-top .btn {
-    padding: 0 6px;
-  }
-  .side-total,
-  .side .side-wide {
-    display: none;
-  }
-  .side .logo::before {
-    content: "s" / "";
-  }
-  .side-list {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    scrollbar-width: none;
-    padding: 8px 0;
-    border-top: 1px solid var(--line);
-  }
-  .side .row.grp {
-    display: grid;
-    grid-template-columns: 48px;
-    min-height: 0;
-    margin: 0;
-    padding: 6px;
-  }
-  .side .row.grp + .row.grp {
-    box-shadow: none;
-  }
-  .side .row.grp.on .blk {
-    outline: 2px solid var(--fg);
-    outline-offset: 3px;
-  }
-  .side-foot {
-    flex-direction: column;
-    align-items: center;
-    padding-top: 10px;
-  }
-  .side-foot .btn.primary {
-    min-width: 48px;
-    font-size: 0;
-    box-shadow: 3px 3px 0 var(--fg);
-  }
-  .side-foot .btn.primary::before {
-    content: "+";
-    font-size: 22px;
-  }
-  .side-foot .btn.primary::after {
-    display: none;
-  }
-}
-
-/* tablet landscape and desktop: the full sidebar */
-@media (min-width: 1024px) {
-  .side {
-    width: 288px;
-  }
-  .side-top {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 10px 12px 4px 18px;
-  }
-  .side .logo {
-    flex: 1;
-  }
+  /* The sidebar has the status. */
   .layer .status {
     display: none;
   }
-  .side-total {
-    padding: 0 16px;
+  .side .nav {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 40px;
+    margin: 0 4px;
+    padding: 0 8px;
+    border-radius: 3px;
+    text-decoration: none;
   }
-  .side-total .total .n {
-    font-size: 30px;
+  .side .nav:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
-  .side .rule.side-wide {
-    padding: 0 16px;
+  .side .nav.on,
+  .side .row.grp.on {
+    background: color-mix(in srgb, var(--fg) 9%, transparent);
+  }
+  .side .nav.on {
+    font-weight: 700;
+  }
+  .side .rule {
+    flex: none;
     margin-top: 8px;
+    padding: 0 12px;
   }
+  /* The groups scroll; everything else stays put. */
   .side-list {
-    padding: 0 16px;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0 12px;
+    overflow: hidden auto;
+    scrollbar-width: thin;
   }
   .side .row.grp {
-    grid-template-columns: 40px minmax(0, 1fr) auto;
-    column-gap: 12px;
+    grid-template-columns: 40px minmax(0, 1fr);
     min-height: 64px;
   }
   .side .blk {
@@ -2260,19 +2342,198 @@ p {
   .side .grp .nm {
     font-size: 15px;
   }
-  .side .grp .r .num {
+  .side .bal {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--dim);
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .side .bal .num {
     font-size: 14px;
+    font-weight: 700;
+  }
+  .side-admin {
+    flex: none;
+    padding: 6px 0;
+    border-top: 1px solid var(--line);
   }
   .side-foot {
-    padding: 12px 16px calc(12px + var(--safe-bottom));
+    flex: none;
+    display: flex;
+    gap: 4px;
+    padding: 12px 12px calc(12px + var(--safe-bottom));
+    border-top: 1px solid var(--line);
+  }
+  .side-foot .btn.quiet {
+    padding: 0 8px;
   }
   .side-foot .btn.primary {
     flex: 1;
     justify-content: space-between;
+    padding: 0 12px;
     box-shadow: 4px 4px 0 var(--fg);
   }
   .side-foot .btn.primary:active {
     box-shadow: none;
+  }
+
+  /* home: what's going on across the groups. Groups as cards are only the archived ones here. */
+  .home .grps {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 12px;
+    margin-top: 8px;
+  }
+  .home .grps .row.grp {
+    margin: 0;
+    padding: 14px;
+    min-height: 88px;
+    border: 1px solid var(--line);
+    box-shadow: none;
+  }
+  .home .scroll {
+    padding-bottom: 32px;
+  }
+  .home .archived {
+    margin-top: 20px;
+  }
+  .home .scroll > .top {
+    min-height: 0;
+    padding: calc(var(--safe-top) + 18px) 0 0;
+  }
+  .home .scroll > .top h1 {
+    padding-left: 0;
+    font-size: 28px;
+    line-height: 36px;
+  }
+  .tots {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 0 16px;
+    align-items: start;
+  }
+  .tots .total {
+    height: calc(100% - 20px);
+  }
+  .tots .total .n {
+    font-size: 30px;
+  }
+  .tots .meter2 {
+    font-size: 10px;
+  }
+  /* One currency: the total on the left, what it's made of beside it, instead of a wide empty box. */
+  .tots .total:only-child {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0 24px;
+  }
+  .tots .total:only-child > .l,
+  .tots .total:only-child > .n {
+    grid-column: 1;
+  }
+  .tots .total:only-child > .s,
+  .tots .total:only-child > .meter2 {
+    grid-column: 2;
+    justify-self: end;
+    margin-top: 0;
+  }
+  .tots .total:only-child > .s {
+    grid-row: 1;
+  }
+  .tots .total:only-child > .meter2 {
+    grid-row: 2;
+  }
+
+  /* home's ledger: always one line an entry, with the group it's in */
+  .home .ledger {
+    margin-top: 16px;
+  }
+  .home .ledger-head,
+  .home .entry {
+    display: grid;
+    grid-template-columns: 6ch minmax(0, 1fr) 14ch 12ch;
+    grid-template-rows: none;
+    align-items: center;
+    column-gap: 12px;
+  }
+  .home .ledger-head {
+    height: 36px;
+    margin: 0 -8px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--line);
+    color: var(--dim);
+  }
+  .home .ledger-head > span {
+    font-size: 12px;
+    text-align: left;
+  }
+  .home .ledger-head > :last-child {
+    grid-column: auto;
+  }
+  .home .ledger-head > .tot,
+  .home .ledger-head > :last-child {
+    text-align: right;
+  }
+  .home .entry {
+    grid-template-areas: "tag t where mine";
+    height: 44px;
+  }
+  .home .entry .tag {
+    grid-area: tag;
+  }
+  .home .entry .t {
+    grid-area: t;
+  }
+  .home .entry .where {
+    grid-area: where;
+    justify-self: stretch;
+    padding-left: 0;
+    color: var(--dim);
+    text-align: left;
+  }
+  .home .entry .mine {
+    grid-area: mine;
+  }
+  .home .ledger .pay,
+  .home .ledger .tot {
+    display: none;
+  }
+}
+
+/* tablet landscape and desktop: a wider sidebar */
+@media (min-width: 1024px) {
+  .side {
+    width: 288px;
+  }
+  .side-top {
+    gap: 6px;
+    padding: 10px 12px 4px 16px;
+  }
+  .side .status {
+    gap: 1ch;
+    padding: 0 8px;
+    font-size: inherit;
+  }
+  .side .nav {
+    margin: 0 8px;
+  }
+  .side .rule,
+  .side-list {
+    padding-inline: 16px;
+  }
+  .side-foot {
+    padding-inline: 16px;
+  }
+  .tots .total .n {
+    font-size: 34px;
+  }
+  .tots .meter2 {
+    font-size: 12px;
   }
 
   /* a group's name on the left of its band, where you stand on the right */
@@ -2305,9 +2566,6 @@ p {
   /* Until 1440 px the side columns give way, so the ledger's description keeps ~14 characters. */
   .side {
     width: 256px;
-  }
-  .side .meter2 {
-    font-size: 10px;
   }
   .with-aside .top.band:has(> .hero) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -2411,6 +2669,16 @@ p {
     gap: 0 40px;
     align-items: start;
   }
+  .admin .cols {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    column-gap: 24px;
+  }
+  .screen.admin {
+    --pad: max(24px, calc((100cqw - 1040px) / 2));
+  }
+  .home .aside .pane {
+    margin-top: 24px;
+  }
   .cols > .pane {
     margin-top: 20px;
   }
@@ -2478,17 +2746,30 @@ p {
   :root {
     --aside-w: 320px;
   }
+  .admin .cols {
+    grid-template-columns: minmax(0, 1fr) 360px;
+    column-gap: 32px;
+  }
   .side {
     width: 288px;
   }
   .screen.with-aside {
     --pad: 32px;
   }
-  .side .meter2 {
-    font-size: 12px;
-  }
   .with-aside .top.band:has(> .hero) {
     grid-template-columns: minmax(0, 1fr) minmax(280px, 440px);
+  }
+  /* home's ledger has room for who paid, and how much */
+  .home .ledger-head,
+  .home .entry {
+    grid-template-columns: 6ch minmax(0, 1fr) 15ch 7ch 11ch 12ch;
+  }
+  .home .entry {
+    grid-template-areas: "tag t where pay tot mine";
+  }
+  .home .ledger .pay,
+  .home .ledger .tot {
+    display: block;
   }
 }
 /* 1200–1439 px: the narrower third column, and its text with it */

@@ -2,7 +2,8 @@
  * Feature: the desktop and tablet layout. Asha works at a 1440 px desktop, Bo on his phone.
  * Desktop: the sidebar switches groups, the third column shows balances and suggested payments,
  * "n" opens the expense sheet as a drawer on the right, ctrl+enter saves it into the one-line
- * ledger, and a suggestion in the third column settles the group. Tablet portrait: the rail.
+ * ledger, and a suggestion in the third column settles the group. Tablet portrait: the same
+ * sidebar, narrower, and no third column.
  */
 import { expect, test } from "../../../../tests/e2e/fixtures";
 import { addExpense, btn, inviteCode, join, serverGroup, signIn } from "../../../../tests/e2e/helpers";
@@ -29,7 +30,7 @@ async function newGroupWide(page: Page, name: string): Promise<string> {
 const DESKTOP = { viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 };
 const TABLET = { viewport: { width: 820, height: 1180 }, isMobile: false, hasTouch: true, deviceScaleFactor: 1 };
 
-test("desktop: sidebar, third column, drawer, shortcuts; tablet: rail", async ({ browser }) => {
+test("desktop: sidebar, third column, drawer, shortcuts; tablet: sidebar", async ({ browser }) => {
   const a = await (await browser.newContext(DESKTOP)).newPage();
   await signInWide(a, "asha");
   const t = Date.now();
@@ -152,18 +153,19 @@ test("desktop: sidebar, third column, drawer, shortcuts; tablet: rail", async ({
   await expect(a.locator(".layer.active .top h1")).toHaveText(`trip ${t}`);
   await expect(side.locator(".row.grp.on")).toContainText(`trip ${t}`);
 
-  // Tablet portrait, same account: a rail of monograms, named for screen readers.
+  // Tablet portrait, same account: the sidebar, with the groups by name.
   const tab = await (await browser.newContext({ ...TABLET, storageState: await a.context().storageState() })).newPage();
   await tab.goto("/");
-  const rail = tab.locator(".side");
-  await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(76);
-  await expect(tab.locator(".side-total")).toBeHidden();
+  const narrow = tab.locator(".side");
+  await expect.poll(async () => Math.round((await narrow.boundingBox())?.width ?? 0)).toBe(240);
+  await expect(narrow.locator(".row.grp", { hasText: `flat ${t}` })).toBeVisible();
+  await expect(tab.locator(".layer.active .row.grp")).toHaveCount(0);
   await tab.getByRole("link", { name: new RegExp(`flat ${t}`) }).first().click();
   await tab.waitForURL(new RegExp(`/g/${flat}$`));
-  await expect(rail.locator(".row.grp.on")).toHaveCount(1);
+  await expect(narrow.locator(".row.grp.on")).toHaveCount(1);
   await expect(tab.locator(".layer.active .aside")).toHaveCount(0);
   await expect(tab.locator(".layer.active .top h1")).toHaveText(`flat ${t}`);
   await tab.mouse.move(400, 600);
   await tab.waitForTimeout(300); // the screen's slide-in
-  await shot(tab, "tablet-rail-group");
+  await shot(tab, "tablet-group");
 });

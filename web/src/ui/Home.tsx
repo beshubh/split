@@ -1,18 +1,20 @@
+import { Fragment } from "preact";
 import { useState } from "preact/hooks";
 import { APP_NAME, POPULAR_CURRENCIES } from "../../../shared/constants";
 import { currencySymbol } from "../../../shared/currencies";
 import { CurrencyPicker } from "./CurrencyPicker";
 import * as rules from "../../../shared/rules";
-import { createGroup } from "../store/actions";
+import { accessRequests } from "../store/access";
+import { createGroup, today } from "../store/actions";
 import { formatMoney } from "../../../shared/money";
-import { everSynced, expenses, groups, groupView, me, totals } from "../store/state";
-import { Btn, Empty, Field, Money, Pane, Rule, Sheet, Status, Top } from "./components";
+import { byLedgerOrder, everSynced, expenses, groups, type GroupView, groupView, type LocalExpense, me, memberName, totals } from "../store/state";
+import { Btn, Count, Empty, Field, Money, Pane, Rule, Sheet, Status, Top } from "./components";
 import { dayLabel } from "./format";
 import { groupHue, monogram, names } from "./look";
 import { canPrompt, installHint, openInstall, promptInstall } from "./install";
 import { holdKeyboard } from "./keyboard";
-import { wide } from "./layout";
-import { link, linkInstant, navigate, scrollRef } from "./router";
+import { desk, wide } from "./layout";
+import { link, navigate, scrollRef } from "./router";
 
 const lastTouched = (gid: string, fallback: number) => {
   let t = fallback;
@@ -27,8 +29,7 @@ export function liveGroups() {
     .sort((a, b) => lastTouched(b.id, b.created_at) - lastTouched(a.id, a.created_at));
 }
 
-/** `active`: marked as the group showing. `instant`: opens it without the slide (the sidebar). */
-export function GroupRow({ gid, active, instant }: { gid: string; active?: boolean; instant?: boolean }) {
+export function GroupRow({ gid }: { gid: string }) {
   const v = groupView(gid).value;
   if (!v) return null;
   const g = v.group;
@@ -42,11 +43,10 @@ export function GroupRow({ gid, active, instant }: { gid: string; active?: boole
   const settled = v.mine === 0;
   return (
     <a
-      class={`row grp${settled ? " done" : ""}${active ? " on" : ""}`}
+      class={`row grp${settled ? " done" : ""}`}
       href={`/g/${gid}`}
-      onClick={instant ? linkInstant : link}
+      onClick={link}
       style={{ "--g": groupHue(gid) }}
-      aria-current={active ? "page" : undefined}
     >
       <span class="blk" aria-hidden="true">
         {monogram(g.name)}
@@ -74,10 +74,12 @@ export function Overall({ cur, total, many }: { cur: string; total: number; many
   let owedIn = 0;
   let oweIn = 0;
   let against: { name: string; v: number } | null = null;
+  const open: string[] = [];
   for (const g of Object.values(groups.value)) {
     if (g.archived_at !== null || g.currency !== cur) continue;
     const v = groupView(g.id).value;
     if (!v || v.mine === 0) continue;
+    open.push(g.name);
     if (v.mine > 0) owedIn += v.mine;
     else oweIn -= v.mine;
     // The group that pulls the other way from the total, if any: the one worth mentioning.
@@ -90,6 +92,7 @@ export function Overall({ cur, total, many }: { cur: string; total: number; many
     <Pane title={many ? `overall, ${cur.toLowerCase()}` : "overall"} class="total">
       <div class="l">{total > 0 ? "you're owed" : total < 0 ? "you owe" : "all settled up"}</div>
       <Money v={total} cur={cur} sign class="n" />
+      {open.length === 1 && <div class="s">in {open[0]}</div>}
       {against && (
         <div class="s">
           {against.v < 0 ? "you owe " : "you're owed "}
@@ -107,82 +110,253 @@ export function Overall({ cur, total, many }: { cur: string; total: number; many
   );
 }
 
-export function Home() {
+type Debt = { v: GroupView; from: string; to: string; amount: number };
+
+/** Payments that would settle you, across your groups: the largest first, the main currency first. */
+function debts(live: { id: string }[]): { owe: Debt[]; owed: Debt[] } {
+  const owe: Debt[] = [];
+  const owed: Debt[] = [];
+  for (const g of live) {
+    const v = groupView(g.id).value;
+    if (!v) continue;
+    const mine = v.group.my_member_id;
+    for (const p of v.payments) {
+      if (p.from === mine) owe.push({ v, ...p });
+      else if (p.to === mine) owed.push({ v, ...p });
+    }
+  }
+  const curs = Object.keys(totals.value);
+  const order = (a: Debt, b: Debt) => curs.indexOf(a.v.group.currency) - curs.indexOf(b.v.group.currency) || b.amount - a.amount;
+  return { owe: owe.sort(order), owed: owed.sort(order) };
+}
+
+/** People you owe, or who owe you. Each opens its payment over the group. */
+function DebtPane({ title, list, sign }: { title: string; list: Debt[]; sign: 1 | -1 }) {
+  if (list.length === 0) return null;
+  return (
+    <Pane title={title}>
+      {list.map(({ v, from, to, amount }) => (
+        <a class="debt" key={`${v.group.id}-${from}-${to}`} href={`/g/${v.group.id}/pay/${from}/${to}`} onClick={link}>
+          <span class="who">
+            <span class="nm ell">{memberName(v, sign < 0 ? to : from)}</span>
+            <span class="sub ell">{v.group.name}</span>
+          </span>
+          <Money v={sign * amount} cur={v.group.currency} sign />
+        </a>
+      ))}
+    </Pane>
+  );
+}
+
+const RECENT = 30;
+
+/** The latest entries from every group, in the ledger's look: what it was, where, and what it means for you. */
+function Recent({ live }: { live: { id: string }[] }) {
+  const list = live
+    .flatMap((g) => {
+      const v = groupView(g.id).value;
+      return v ? v.entries.slice(0, RECENT).map((e) => ({ v, e })) : [];
+    })
+    .sort((a, b) => byLedgerOrder(a.e, b.e))
+    .slice(0, RECENT);
+  if (list.length === 0) return <p class="dim">nothing added yet. open a group and add the first expense.</p>;
+  const now = today();
+  return (
+    <div class="ledger">
+      <div class="ledger-head" aria-hidden="true">
+        <span />
+        <span>recent</span>
+        <span>group</span>
+        <span class="pay">paid by</span>
+        <span class="tot">total</span>
+        <span>you</span>
+      </div>
+      {list.map(({ v, e }, i) => (
+        <Fragment key={e.id}>
+          {e.spent_on !== list[i - 1]?.e.spent_on && <Rule class="day" label={e.spent_on === now ? "today" : dayLabel(e.spent_on)} />}
+          <RecentEntry v={v} e={e} />
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
+function RecentEntry({ v, e }: { v: GroupView; e: LocalExpense }) {
+  const payers = e.shares.filter((s) => s.paid > 0);
+  const payer = payers.length === 1 ? memberName(v, payers[0]!.member_id) : `${payers.length} people`;
+  const payment = e.kind === "settlement";
+  const share = e.shares.find((s) => s.member_id === v.group.my_member_id);
+  // A payment settles what was owed; it isn't a gain or a loss.
+  const effect = payment || !share ? 0 : share.paid - share.owed;
+  const payee = memberName(v, e.shares.find((s) => s.owed > 0)?.member_id ?? "");
+  return (
+    <a class={`entry${e.pending ? " pending" : ""}${e.conflict ? " conflict" : ""}`} href={`/g/${v.group.id}/e/${e.id}`} onClick={link}>
+      <span class="tag">[{payment ? "paid" : e.category}]</span>
+      <span class="ell t">{payment ? `${payer} paid ${payee}` : e.description}</span>
+      <span class="ell where">{v.group.name}</span>
+      <span class="ell pay">{payer}</span>
+      <Money v={e.amount} cur={v.group.currency} class="tot" />
+      {effect === 0 ? (
+        <span class="mine dim" aria-hidden="true">
+          -
+        </span>
+      ) : (
+        <Money v={effect} cur={v.group.currency} sign class="mine" />
+      )}
+      {e.pending && <span class="sr">not synced yet</span>}
+      {e.conflict && <span class="sr">conflict, needs a decision</span>}
+    </a>
+  );
+}
+
+function NoGroups() {
+  return everSynced.value ? (
+    <Empty art={"  ┌─────────┐\n  │ ₹  0.00 │\n  └─────────┘"}>
+      no groups yet.{"\n"}start one, or join with a code.
+    </Empty>
+  ) : (
+    <p class="dim">fetching your groups…</p>
+  );
+}
+
+function Totals() {
+  const t = Object.entries(totals.value);
+  return (
+    <>
+      {t.map(([cur, v]) => (
+        <Overall key={cur} cur={cur} total={v} many={t.length > 1} />
+      ))}
+    </>
+  );
+}
+
+/** What follows the main content: archived groups, and installing the app. */
+function HomeEnd() {
   const [showArchived, setShowArchived] = useState(false);
-  const live = liveGroups();
   const archived = Object.values(groups.value).filter((g) => g.archived_at !== null);
-  const t = totals.value;
   const hint = installHint.value;
   return (
-    <div class="screen home">
-      {wide.value ? (
-        // The sidebar already has the logo, the status and the account key.
-        <Top title="home" right={me.value?.is_admin && <Btn href="/admin">admin</Btn>} />
-      ) : (
-        <Top
-          title={APP_NAME}
-          logo
-          right={
-            <>
-              <Status />
-              {me.value?.is_admin && <Btn href="/admin">admin</Btn>}
-              <Btn href="/me" label="profile and upi">
-                me
-              </Btn>
-            </>
-          }
-        />
+    <>
+      {archived.length > 0 && (
+        <>
+          <button type="button" class="pick archived" aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>
+            {showArchived ? "▾" : "▸"} archived ({archived.length})
+          </button>
+          {showArchived && (
+            <div class="grps">
+              {archived.map((g) => (
+                <GroupRow key={g.id} gid={g.id} />
+              ))}
+            </div>
+          )}
+        </>
       )}
+      {hint && (
+        <p class="dim">
+          {hint === "android" && canPrompt() ? (
+            <Btn primary onClick={() => void promptInstall()}>
+              install app
+            </Btn>
+          ) : (
+            <Btn onClick={openInstall}>install app</Btn>
+          )}{" "}
+          {hint === "ios" ? `add ${APP_NAME} to your home screen` : "for offline use"}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function Home() {
+  return wide.value ? <WideHome /> : <PhoneHome />;
+}
+
+/** Phones have no sidebar, so here home is the list of groups. */
+function PhoneHome() {
+  const live = liveGroups();
+  return (
+    <div class="screen home">
+      <Top
+        title={APP_NAME}
+        logo
+        right={
+          <>
+            <Status />
+            {me.value?.is_admin && (
+              <Btn href="/admin">
+                admin
+                <Count n={accessRequests.value?.length ?? 0} what="waiting for approval" />
+              </Btn>
+            )}
+            <Btn href="/me" label="profile and upi">
+              me
+            </Btn>
+          </>
+        }
+      />
       <main class="scroll" ref={scrollRef}>
-        {Object.entries(t).map(([cur, v]) => (
-          <Overall key={cur} cur={cur} total={v} many={Object.keys(t).length > 1} />
-        ))}
+        <Totals />
         {live.length > 0 && <Rule label="your groups" />}
         <div class="grps">
           {live.map((g) => (
             <GroupRow key={g.id} gid={g.id} />
           ))}
         </div>
-        {live.length === 0 &&
-          (everSynced.value ? (
-            <Empty art={"  ┌─────────┐\n  │ ₹  0.00 │\n  └─────────┘"}>
-              no groups yet.{"\n"}start one, or join with a code.
-            </Empty>
-          ) : (
-            <p class="dim">fetching your groups…</p>
-          ))}
-        {archived.length > 0 && (
+        {live.length === 0 && <NoGroups />}
+        <HomeEnd />
+      </main>
+      <nav class="bar-bottom" aria-label="actions">
+        <HomeActions />
+      </nav>
+    </div>
+  );
+}
+
+/**
+ * Tablet and up: the sidebar lists the groups, so home shows what's going on across them: where
+ * you stand, who to settle with (a third column on a desktop), and the latest entries.
+ */
+function WideHome() {
+  const live = liveGroups();
+  const { owe, owed } = debts(live);
+  const settled = owe.length + owed.length === 0;
+  const aside = desk.value && live.length > 0;
+  const people = (
+    <>
+      <DebtPane title="you owe" list={owe} sign={-1} />
+      <DebtPane title="owed to you" list={owed} sign={1} />
+    </>
+  );
+  return (
+    <div class={aside ? "screen home with-aside" : "screen home"}>
+      <main class="scroll" ref={scrollRef}>
+        <Top title="home" />
+        {live.length === 0 ? (
+          <NoGroups />
+        ) : (
           <>
-            <button type="button" class="pick" aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>
-              {showArchived ? "▾" : "▸"} archived ({archived.length})
-            </button>
-            {showArchived && (
-              <div class="grps">
-                {archived.map((g) => (
-                  <GroupRow key={g.id} gid={g.id} />
-                ))}
-              </div>
-            )}
+            <div class="tots">
+              <Totals />
+            </div>
+            {!aside && !settled && <div class="tots">{people}</div>}
+            <Recent live={live} />
           </>
         )}
-        {hint && (
-          <p class="dim">
-            {hint === "android" && canPrompt() ? (
-              <Btn primary onClick={() => void promptInstall()}>
-                install app
-              </Btn>
-            ) : (
-              <Btn onClick={openInstall}>install app</Btn>
-            )}{" "}
-            {hint === "ios" ? `add ${APP_NAME} to your home screen` : "for offline use"}
-          </p>
-        )}
+        <HomeEnd />
       </main>
-      {/* On wider screens the sidebar has these. */}
-      {!wide.value && (
-        <nav class="bar-bottom" aria-label="actions">
-          <HomeActions />
-        </nav>
+      {aside && (
+        <aside class="aside" aria-label="settle up">
+          {settled ? (
+            <Pane title="settle up">
+              <p class="dim">nothing to settle.</p>
+            </Pane>
+          ) : (
+            <>
+              {people}
+              <p class="note">pick one to record a payment.</p>
+            </>
+          )}
+        </aside>
       )}
     </div>
   );

@@ -33,7 +33,8 @@ function useCountdown(until: number | null): number {
     }, 1000);
     return () => clearInterval(t);
   }, [until]);
-  return until === null ? 0 : Math.max(0, until - now);
+  // Never more than a link lasts: the first render can be a moment behind the server.
+  return until === null ? 0 : Math.min(ACCESS_LINK_MINUTES * 60_000, Math.max(0, until - now));
 }
 
 function mmss(ms: number): string {
@@ -64,15 +65,26 @@ export function DevSignIn({ query }: { query: { next: string; invite?: string } 
   );
 }
 
-function Plain({ children }: { children: ComponentChildren }) {
+/** The pages a guest sees before they have access: one pane under the logo. `after` goes below the pane. */
+function Gate({ title, children, after }: { title: string; children: ComponentChildren; after?: ComponentChildren }) {
   return (
     <div class="screen">
-      <main class="scroll" style={{ paddingTop: "calc(var(--safe-top) + 15vh)" }}>
-        <div class="wrap">
+      <main class="scroll gate-scroll">
+        <div class="gate">
           <Logo />
-          {children}
+          <Pane title={title}>{children}</Pane>
+          {after}
         </div>
       </main>
+    </div>
+  );
+}
+
+/** A gate's headline, read out when it changes. The role sits outside, so it stays a heading. */
+function Lead({ role, children }: { role: "alert" | "status"; children: ComponentChildren }) {
+  return (
+    <div role={role}>
+      <h1 class="lead">{children}</h1>
     </div>
   );
 }
@@ -109,24 +121,26 @@ export function InviteLinkPane() {
   return (
     <Pane title="invite someone">
       <p class="dim">
-        share a temporary invite link (valid for {ACCESS_LINK_MINUTES} minutes). new users sign in with google and wait for admin approval.
+        anyone with the link can ask to join. {me.value?.is_admin ? "you approve them here." : "an admin approves them."} links work for {ACCESS_LINK_MINUTES} minutes.
       </p>
       {link && left > 0 ? (
-        <div class="codebox">
-          <p class="ell b invite-url">{url}</p>
-          <p class="dim" role="timer">
-            expires in <span class="b fg">{mmss(left)}</span>
-          </p>
+        <>
+          <div class="linkline">
+            <p class="url invite-url">{url.replace(/^https?:\/\//, "")}</p>
+            <span class="exp" role="timer">
+              {mmss(left)} left
+            </span>
+          </div>
           <div class="actions">
             <Btn primary onClick={() => void share()}>
               share link
             </Btn>
             <Btn onClick={() => void copy(url, "link")}>copy</Btn>
           </div>
-        </div>
+        </>
       ) : (
         <>
-          {link && <p class="dim">invite link expired.</p>}
+          {link && <p class="dim">that link has expired.</p>}
           <Btn primary class="wide" disabled={busy} onClick={() => void make()}>
             {link ? "create new link" : "create invite link"}
           </Btn>
@@ -162,10 +176,11 @@ export function InviteScreen({ token }: { token: string }) {
 
   if (hasSession()) {
     return (
-      <Plain>
-        <p>you already have access to {APP_NAME}.</p>
+      <Gate title="invite">
+        <h1 class="lead">you already have access to {APP_NAME}.</h1>
         <Btn
           primary
+          class="wide"
           href="/"
           onClick={(e) => {
             e.preventDefault();
@@ -174,61 +189,56 @@ export function InviteScreen({ token }: { token: string }) {
         >
           open {APP_NAME}
         </Btn>
-      </Plain>
+      </Gate>
     );
   }
   switch (view.k) {
     case "loading":
       return (
-        <Plain>
+        <Gate title="invite">
           <p class="dim">loading invite…</p>
-        </Plain>
+        </Gate>
       );
     case "offline":
       return (
-        <Plain>
-          <p class="neg" role="alert">
-            unable to load this invite. check your connection and try again.
-          </p>
-        </Plain>
+        <Gate title="invite">
+          <Lead role="alert">unable to load this invite.</Lead>
+          <p class="dim">check your connection and open the link again.</p>
+        </Gate>
       );
     case "missing":
       return (
-        <Plain>
-          <p class="neg" role="alert">
-            this invite link is invalid.
-          </p>
-          <p class="dim">request a new invite link from an existing member.</p>
-        </Plain>
+        <Gate title="invite">
+          <Lead role="alert">this invite link is invalid.</Lead>
+          <p class="dim">ask the person who invited you for a new one.</p>
+        </Gate>
       );
     case "expired":
     case "live":
       if (view.k === "expired" || left === 0) {
         return (
-          <Plain>
-            <p class="neg" role="alert">
-              this invite link has expired.
-            </p>
-            <p class="dim">invite links are valid for {ACCESS_LINK_MINUTES} minutes. request a new one to continue.</p>
-          </Plain>
+          <Gate title="invite">
+            <Lead role="alert">this invite link has expired.</Lead>
+            <p class="dim">links work for {ACCESS_LINK_MINUTES} minutes. ask the person who invited you for a new one.</p>
+          </Gate>
         );
       }
       return (
-        <Plain>
-          <p>
-            <span class="b">{view.p.invited_by}</span> invited you to {APP_NAME}.
+        <Gate title="invite" after={<DevSignIn query={{ invite: token, next: "/" }} />}>
+          <h1 class="lead">
+            {view.p.invited_by} invited you to {APP_NAME}.
+          </h1>
+          <p class="dim">{APP_NAME} keeps track of who paid for what, so your group can settle up.</p>
+          <Btn primary class="wide" href={`/api/auth/google?invite=${encodeURIComponent(token)}`} external>
+            sign in with google
+          </Btn>
+          <p class="note">
+            an admin approves each new account. {APP_NAME} opens as soon as they do.
           </p>
-          <p class="dim" role="timer">
-            expires in <span class="b fg">{mmss(left)}</span>
+          <p class="foot" role="timer">
+            this link expires in <span class="b fg">{mmss(left)}</span>
           </p>
-          <div style={{ marginTop: "24px" }}>
-            <Btn primary href={`/api/auth/google?invite=${encodeURIComponent(token)}`} external>
-              sign in with google
-            </Btn>
-          </div>
-          <p class="dim">sign in with google to request access. once approved by an admin, {APP_NAME} will open automatically.</p>
-          <DevSignIn query={{ invite: token, next: "/" }} />
-        </Plain>
+        </Gate>
       );
     default: {
       const never: never = view;
@@ -317,61 +327,76 @@ export function WaitingScreen() {
     case "checking":
     case "opening":
       return (
-        <Plain>
+        <Gate title="access">
           <p class="dim" role="status">
             {wait.k === "opening" ? `access approved. opening ${APP_NAME}…` : "checking status…"}
           </p>
-        </Plain>
+        </Gate>
       );
     case "offline":
       return (
-        <Plain>
-          <p class="neg" role="alert">
-            unable to check status while offline.
-          </p>
-          <Btn onClick={() => setRecheck((n) => n + 1)}>check now</Btn>
-        </Plain>
+        <Gate title="access">
+          <Lead role="alert">unable to check while offline.</Lead>
+          <Btn class="wide" onClick={() => setRecheck((n) => n + 1)}>
+            check now
+          </Btn>
+        </Gate>
       );
     case "pending":
       return (
-        <Plain>
-          <p role="status">pending admin approval.</p>
-          <p class="dim">
-            signed in as <span class="b fg">{wait.email}</span>
-            , invited by {wait.by}. this page will open {APP_NAME} automatically once your request is approved.
-          </p>
+        <Gate title="request sent">
+          <Lead role="status">waiting for approval.</Lead>
+          <ol class="steps">
+            <Step done>invited by {wait.by}</Step>
+            <Step done>signed in as {wait.email}</Step>
+            <Step>approved by an admin</Step>
+          </ol>
+          <p class="note">{APP_NAME} opens here on its own once you are approved. you can close this page and come back.</p>
           <div class="actions">
-            <Btn primary onClick={() => setRecheck((n) => n + 1)}>
-              check now
-            </Btn>
+            <Btn onClick={() => setRecheck((n) => n + 1)}>check now</Btn>
             <Btn quiet onClick={() => void another()}>
               use another account
             </Btn>
           </div>
-        </Plain>
+        </Gate>
       );
     case "rejected":
       return (
-        <Plain>
-          <p class="neg" role="alert">
-            access request for {wait.email} was not approved.
+        <Gate title="request closed">
+          <Lead role="alert">your request was not approved.</Lead>
+          <p class="dim">
+            {wait.email} can't sign in to {APP_NAME}. if that was the wrong google account, try another.
           </p>
-          <Btn onClick={() => void another()}>use another account</Btn>
-        </Plain>
+          <Btn class="wide" onClick={() => void another()}>
+            use another account
+          </Btn>
+        </Gate>
       );
     case "none":
       return (
-        <Plain>
-          <p>no pending access request found.</p>
-          <p class="dim">open an invite link or sign in with an approved account.</p>
-          <Btn primary onClick={() => void another()}>
+        <Gate title="access">
+          <h1 class="lead">no pending request found.</h1>
+          <p class="dim">open an invite link, or sign in with an approved account.</p>
+          <Btn primary class="wide" onClick={() => void another()}>
             sign in
           </Btn>
-        </Plain>
+        </Gate>
       );
     default: {
       const never: never = wait;
       return never;
     }
   }
+}
+
+function Step({ done, children }: { done?: boolean; children: ComponentChildren }) {
+  return (
+    <li class={done ? "done" : "now"}>
+      <span aria-hidden="true">[{done ? "✓" : " "}]</span>
+      <span>
+        {children}
+        <span class="sr">{done ? ", done" : ", waiting"}</span>
+      </span>
+    </li>
+  );
 }

@@ -23,20 +23,20 @@ async function guestWaits(browser: Browser, token: string) {
   await page.fill("[aria-label='dev name']", name);
   await btn(page, "dev sign in").click();
   await expect(page).toHaveURL(/\/waiting$/);
-  await expect(page.getByText("pending admin approval.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "waiting for approval." })).toBeVisible();
   return { ctx, page, email: `${name}@dev.local` };
 }
 
-const requestRow = (page: Page, email: string) => page.locator("section[aria-label^='pending requests'] .kv", { hasText: email });
+const requestRow = (page: Page, email: string) => page.locator("section[aria-label^='waiting for approval'] .req", { hasText: email });
 
 test("anyone signed in makes an invite link on /me, with a live countdown", async ({ page }) => {
   await signIn(page, "asha");
   await btn(page, "me").click();
   const pane = active(page).locator("section[aria-label='invite someone']");
   await pane.locator(".btn", { hasText: "create invite link" }).click();
-  await expect(pane.locator(".invite-url")).toHaveText(/^http:\/\/localhost:\d+\/invite\/[A-Za-z0-9_-]{24}$/);
+  await expect(pane.locator(".invite-url")).toHaveText(/^localhost:\d+\/invite\/[A-Za-z0-9_-]{24}$/);
   const timer = pane.locator("[role=timer]");
-  await expect(timer).toHaveText(/expires in 1[45]:\d\d/);
+  await expect(timer).toHaveText(/^1[45]:\d\d left$/);
   const first = await timer.innerText();
   await expect(timer).not.toHaveText(first);
   await pane.locator(".btn", { hasText: "copy" }).click();
@@ -92,7 +92,8 @@ test("a rejected guest is told so on the waiting page", async ({ page, browser }
   await expect(requestRow(page, guest.email)).toHaveCount(0);
 
   await btn(guest.page, "check now").click();
-  await expect(guest.page.getByRole("alert")).toContainText(`access request for ${guest.email} was not approved.`);
+  await expect(guest.page.getByRole("alert")).toContainText("your request was not approved.");
+  await expect(guest.page.locator("main")).toContainText(`${guest.email} can't sign in to split`);
   await btn(guest.page, "use another account").click();
   await expect(guest.page).toHaveURL(/\/login$/);
   await guest.ctx.close();
@@ -134,4 +135,18 @@ test("a made-up link says it isn't valid; someone signed in already has access",
   await expect(page.locator("main")).toContainText("you already have access");
   await btn(page, "open split").click();
   await expect(page.locator(".top h1")).toHaveText("split");
+});
+
+test("an admin sees from home how many people are waiting", async ({ page, browser }) => {
+  const link = await linkFrom(page, "fay");
+  const guest = await guestWaits(browser, link.token);
+  await page.goto(`/api/auth/dev?email=${encodeURIComponent(ADMIN)}&name=shubh&next=/`);
+  const count = page.locator(".top .btn", { hasText: "admin" }).locator(".cnt");
+  await expect(count).toHaveText(/^\d+ waiting for approval$/);
+  const before = Number.parseInt(await count.innerText(), 10);
+  await btn(page, "admin").click();
+  await requestRow(page, guest.email).locator(".btn", { hasText: "reject" }).click();
+  await expect(requestRow(page, guest.email)).toHaveCount(0);
+  await expect(page.locator(".band-sub")).toHaveText(before === 1 ? "nobody is waiting for approval" : new RegExp(`^${before - 1} `));
+  await guest.ctx.close();
 });

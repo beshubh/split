@@ -1,7 +1,7 @@
 /** Evidence for journeys: screenshots, ARIA snapshots and server JSON, numbered in the order taken. */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 const dir = () => process.env.SPLIT_EVIDENCE!;
 let n = 0;
@@ -28,7 +28,7 @@ export async function idle(page: Page) {
     const path = "/web/src/store/commit.ts";
     return import(path).then((m: { settled: () => Promise<void> }) => m.settled());
   });
-  // On a phone (and the tablet rail) the screen shows the status; from 1024 px only the sidebar does.
+  // On a phone the screen shows the status; from 768 px only the sidebar does.
   await page
     .locator(".layer.active .status, .side .status")
     .filter({ visible: true })
@@ -36,3 +36,22 @@ export async function idle(page: Page) {
     .first()
     .waitFor({ timeout: 25_000 });
 }
+
+/** Nothing on the page is wider than the window, and no two of a request's parts overlap. */
+export async function fits(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  const scrollers = await page.locator(".layer.active .scroll, #app > .screen .scroll").evaluateAll((els) => els.map((e) => e.scrollWidth - e.clientWidth));
+  expect(Math.max(0, ...scrollers)).toBe(0);
+  const overlaps = await page.locator(".layer.active .req").evaluateAll((els) =>
+    els.filter((r) => {
+      const a = r.querySelector(".who")!.getBoundingClientRect();
+      const b = r.querySelector(".keys")!.getBoundingClientRect();
+      return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    }).length,
+  );
+  expect(overlaps).toBe(0);
+}
+
+/** A browser window of this size with a mouse. */
+export const at = (width: number, height: number) => ({ viewport: { width, height }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
+export const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
