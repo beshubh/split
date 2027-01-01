@@ -7,7 +7,7 @@ import { ledgerKey } from "../../../shared/replica";
 import { today } from "../store/actions";
 import { api } from "../store/api";
 import { byLedgerOrder, expenses, groups, groupView, memberName, memoryOnly, net, totals, windows } from "../store/state";
-import { Band, Btn, Empty, Field, Money, Pane, Rule, Status, Top } from "./components";
+import { Band, Btn, Empty, Field, Money, Pane, Rule, Status, ThemeBtn, Top } from "./components";
 import { dayLabel } from "./format";
 import { desk, wide } from "./layout";
 import { monogram, names } from "./look";
@@ -119,6 +119,9 @@ export function FriendsScreen() {
       </main>
       {desk.value && (
         <aside class="aside" aria-label={sel ? sel.name : "friend"}>
+          <div class="aside-top">
+            <ThemeBtn />
+          </div>
           {sel ? (
             <>
               <div class="fh">

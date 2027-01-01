@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { formatMoney } from "../../../shared/money";
 import { formsOpen, type GroupView, type LocalExpense, memberName, net } from "../store/state";
 import { older } from "../store/window";
-import { Band, Btn, Empty, Money, Pane, Rule, Status, Top } from "./components";
+import { Band, Btn, Empty, Money, Pane, Rule, Status, ThemeBtn, Top } from "./components";
 import { dayLabel, fitCh } from "./format";
 import { holdKeyboard } from "./keyboard";
 import { desk, wide } from "./layout";
@@ -241,6 +241,9 @@ function Older({ gid, scroller, n }: { gid: string; scroller: HTMLElement | null
 function Aside({ v, sel }: { v: GroupView; sel?: { from: string; to: string } }) {
   return (
     <aside class="aside" aria-label="balances">
+      <div class="aside-top">
+        <ThemeBtn />
+      </div>
       <Pane title="balances">
         <Balances v={v} />
       </Pane>

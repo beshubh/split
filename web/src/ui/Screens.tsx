@@ -13,7 +13,7 @@ import { sessionReady } from "../store/session";
 import { cachedActivity, signOut, syncNow } from "../store/sync";
 import { appUsers, conflicts, groups, groupView, me, memberName, members, outboxCount, say } from "../store/state";
 import { copy, DevSignIn, InviteLinkPane } from "./Access";
-import { Band, Btn, Empty, Field, Logo, Money, Pane, Rule, Status, Top } from "./components";
+import { Band, Btn, Empty, Field, Logo, Money, Pane, Rule, Status, ThemeBtn, Top } from "./components";
 import { dayLabel } from "./format";
 import { canPrompt, installHint, iosBrowser, isIos, openInstall, promptInstall, standalone } from "./install";
 import { IosInstallSteps } from "./InstallSheet";
@@ -727,6 +727,7 @@ export function LoginScreen({ next }: { next: string }) {
   const rejected = (params.get("email") ?? "").slice(0, 254);
   return (
     <div class="screen">
+      <ThemeBtn class="corner" />
       <main class="scroll" style={{ paddingTop: "calc(var(--safe-top) + 15vh)" }}>
         <div class="wrap">
           <Logo />

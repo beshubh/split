@@ -8,7 +8,7 @@ import { accessStatus, activateAccess, cancelAccess } from "../store/access";
 import { api } from "../store/api";
 import { sessionReady } from "../store/session";
 import { me, net, say } from "../store/state";
-import { Btn, Field, Logo, Pane, Rule } from "./components";
+import { Btn, Field, Logo, Pane, Rule, ThemeBtn } from "./components";
 import { navigate } from "./router";
 
 export async function copy(text: string, what: string) {
@@ -70,6 +70,7 @@ export function DevSignIn({ query }: { query: { next: string; invite?: string } 
 function Gate({ title, children, after }: { title: string; children: ComponentChildren; after?: ComponentChildren }) {
   return (
     <div class="screen">
+      <ThemeBtn class="corner" />
       <main class="scroll gate-scroll">
         <div class="gate">
           <Logo />

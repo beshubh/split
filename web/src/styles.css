@@ -33,8 +33,21 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   color-scheme: dark;
 }
+:root[data-theme="light"] {
+  --bg: #f5f3ec;
+  --bg2: #ebe8df;
+  --fg: #1c1c1a;
+  --dim: #5c5b55;
+  --line: #d6d3c8;
+  --key: #888372;
+  --accent: #87560a;
+  --on-accent: #fff8ea;
+  --pos: #1b7139;
+  --neg: #b02a1f;
+  color-scheme: light;
+}
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme="dark"]) {
     --bg: #f5f3ec;
     --bg2: #ebe8df;
     --fg: #1c1c1a;
@@ -324,17 +337,27 @@ a {
 /* Compact keys in bars: 32 px to see, still 44 px to hit. */
 .top .btn,
 .sheet-head .btn,
-.notice .btn {
+.notice .btn,
+.aside-top .btn,
+.theme-btn.corner {
   min-height: 32px;
   min-width: 32px;
   padding: 0 8px;
 }
 .top .btn::before,
 .sheet-head .btn::before,
-.notice .btn::before {
+.notice .btn::before,
+.aside-top .btn::before,
+.theme-btn.corner::before {
   content: "";
   position: absolute;
   inset: -6px -2px;
+}
+.theme-btn.corner {
+  position: fixed;
+  top: calc(var(--safe-top) + 10px);
+  right: 12px;
+  z-index: 2;
 }
 .btn.glyph {
   padding: 0;
@@ -2872,6 +2895,14 @@ p {
     border-left: 1px solid var(--line);
     overflow-y: auto;
     font-size: 14px;
+  }
+  .with-aside > .scroll .theme-btn {
+    display: none;
+  }
+  .aside-top {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 4px;
   }
   .aside .pane {
     margin-top: 14px;

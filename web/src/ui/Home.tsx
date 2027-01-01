@@ -8,7 +8,7 @@ import { pendingAdminCount } from "../store/access";
 import { createGroup, today } from "../store/actions";
 import { formatMoney } from "../../../shared/money";
 import { byLedgerOrder, everSynced, expenses, groups, type GroupView, groupView, type LocalExpense, me, memberName, totals } from "../store/state";
-import { Btn, Count, Empty, Field, Money, Pane, Rule, Sheet, Status, Top } from "./components";
+import { Btn, Count, Empty, Field, Money, Pane, Rule, Sheet, Status, ThemeBtn, Top } from "./components";
 import { dayLabel, fitCh } from "./format";
 import { payerName } from "./Group";
 import { groupHue, monogram, names } from "./look";
@@ -381,6 +381,9 @@ function WideHome() {
       </main>
       {aside && (
         <aside class="aside" aria-label="settle up">
+          <div class="aside-top">
+            <ThemeBtn />
+          </div>
           {settled ? (
             <Pane title="settle up">
               <p class="dim">nothing to settle.</p>

@@ -5,6 +5,7 @@ import { formatMoney } from "../../../shared/money";
 import { conflicts, formsOpen, net, outboxCount } from "../store/state";
 import { meter } from "./format";
 import { back, link, navigate } from "./router";
+import { theme, toggleTheme } from "./theme";
 
 type BtnProps = {
   children: ComponentChildren;
@@ -192,6 +193,25 @@ export function Pane(p: { title: string; class?: string; children: ComponentChil
   );
 }
 
+/** Light / dark toggle: sun in dark mode, moon in light mode. */
+export function ThemeBtn({ class: cls }: { class?: string } = {}) {
+  const dark = theme.value === "dark";
+  return (
+    <Btn class={`glyph theme-btn${cls ? ` ${cls}` : ""}`} label={dark ? "switch to light mode" : "switch to dark mode"} onClick={toggleTheme}>
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+        {dark ? (
+          <>
+            <circle cx="8" cy="8" r="3" />
+            <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+          </>
+        ) : (
+          <path d="M13.5 9.8A5.5 5.5 0 0 1 6.2 2.5a5.5 5.5 0 1 0 7.3 7.3Z" />
+        )}
+      </svg>
+    </Btn>
+  );
+}
+
 export function Band(p: { hue?: string; path: string; title: ComponentChildren; backTo: string; right?: ComponentChildren; children?: ComponentChildren }) {
   const style = p.hue ? { "--g": p.hue } : undefined;
   const plain = p.hue ? "" : " plain";
@@ -203,6 +223,7 @@ export function Band(p: { hue?: string; path: string; title: ComponentChildren; 
         </Btn>
         <span class="grow" />
         {p.right}
+        <ThemeBtn />
       </div>
       <header class={`top band${plain}`} style={style}>
         <div class="path" aria-hidden="true">
@@ -226,6 +247,7 @@ export function Top(p: { title: ComponentChildren; backTo?: string; right?: Comp
       )}
       <h1 class={`ell${p.logo ? " logo" : ""}`}>{p.title}</h1>
       {p.right}
+      <ThemeBtn />
     </header>
   );
 }
