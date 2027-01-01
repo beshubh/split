@@ -4,12 +4,13 @@ import { APP_NAME, POPULAR_CURRENCIES } from "../../../shared/constants";
 import { currencySymbol } from "../../../shared/currencies";
 import { CurrencyPicker } from "./CurrencyPicker";
 import * as rules from "../../../shared/rules";
-import { accessRequests } from "../store/access";
+import { pendingAdminCount } from "../store/access";
 import { createGroup, today } from "../store/actions";
 import { formatMoney } from "../../../shared/money";
 import { byLedgerOrder, everSynced, expenses, groups, type GroupView, groupView, type LocalExpense, me, memberName, totals } from "../store/state";
 import { Btn, Count, Empty, Field, Money, Pane, Rule, Sheet, Status, Top } from "./components";
-import { dayLabel } from "./format";
+import { dayLabel, fitCh } from "./format";
+import { payerName } from "./Group";
 import { groupHue, monogram, names } from "./look";
 import { canPrompt, installHint, openInstall, promptInstall } from "./install";
 import { holdKeyboard } from "./keyboard";
@@ -163,8 +164,13 @@ function Recent({ live }: { live: { id: string }[] }) {
     .slice(0, RECENT);
   if (list.length === 0) return <p class="dim">nothing added yet. open a group and add the first expense.</p>;
   const now = today();
+  const fit = {
+    "--pay": fitCh(list.map(({ v, e }) => payerName(v, e)), 15, 24),
+    "--tot": fitCh(list.map(({ v, e }) => formatMoney(e.amount, v.group.currency)), 13),
+    "--mine": fitCh(list.map(({ v, e }) => formatMoney(effectOf(v, e), v.group.currency, { sign: "always" }))),
+  };
   return (
-    <div class="ledger">
+    <div class="ledger" style={fit}>
       <div class="ledger-head" aria-hidden="true">
         <span />
         <span>recent</span>
@@ -183,13 +189,16 @@ function Recent({ live }: { live: { id: string }[] }) {
   );
 }
 
-function RecentEntry({ v, e }: { v: GroupView; e: LocalExpense }) {
-  const payers = e.shares.filter((s) => s.paid > 0);
-  const payer = payers.length === 1 ? memberName(v, payers[0]!.member_id) : `${payers.length} people`;
-  const payment = e.kind === "settlement";
+/** What an entry means for you. A payment settles what was owed; it isn't a gain or a loss. */
+function effectOf(v: GroupView, e: LocalExpense): number {
   const share = e.shares.find((s) => s.member_id === v.group.my_member_id);
-  // A payment settles what was owed; it isn't a gain or a loss.
-  const effect = payment || !share ? 0 : share.paid - share.owed;
+  return e.kind === "settlement" || !share ? 0 : share.paid - share.owed;
+}
+
+function RecentEntry({ v, e }: { v: GroupView; e: LocalExpense }) {
+  const payer = payerName(v, e);
+  const payment = e.kind === "settlement";
+  const effect = effectOf(v, e);
   const payee = memberName(v, e.shares.find((s) => s.owed > 0)?.member_id ?? "");
   return (
     <a class={`entry${e.pending ? " pending" : ""}${e.conflict ? " conflict" : ""}`} href={`/g/${v.group.id}/e/${e.id}`} onClick={link}>
@@ -293,7 +302,7 @@ function PhoneHome() {
             {me.value?.is_admin && (
               <Btn href="/admin">
                 admin
-                <Count n={accessRequests.value?.length ?? 0} what="waiting for approval" />
+                <Count n={pendingAdminCount()} what="waiting for approval" />
               </Btn>
             )}
             <Btn href="/me" label="profile and upi">

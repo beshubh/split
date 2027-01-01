@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { getCookie } from "hono/cookie";
-import type { AccessApproveResponse, AccessLink, AccessRequestsResponse, Allowlist, ApiErrorBody, Expense, Group, Me, MePatch, OAuthGrantsResponse, UsersResponse } from "../shared/api";
+import type { AccessApproveResponse, AccessLink, AccessRequestsResponse, Allowlist, ApiErrorBody, Expense, Group, Me, MePatch, OAuthGrantsResponse, UsersResponse, WaitlistDecideResponse, WaitlistResponse } from "../shared/api";
 import { ACTIVITY_PAGE, LIMITS, SESSION_COOKIE } from "../shared/constants";
 import { isUuid, uuidv7 } from "../shared/id";
 import { normalizeInvite } from "../shared/invite";
@@ -10,7 +10,7 @@ import { adminEmails, isAdmin } from "./access";
 import { auth } from "./auth";
 import { newInviteCode, sha256hex } from "./crypto";
 import * as db from "./db";
-import { flushEmailQueue, sendAccessApproved, sendInvite, unsubscribePage, verifyUnsubscribe } from "./email";
+import { flushEmailQueue, flushWaitlistEmails, sendAccessApproved, sendInvite, unsubscribePage, verifyUnsubscribe } from "./email";
 import { ApiError, badRequest, notFound } from "./errors";
 import { fxRates } from "./fx";
 import { createLink, MAX_LIVE_LINKS_PER_USER, publicAccessRoutes } from "./invites";
@@ -95,6 +95,38 @@ app.use("*", async (c, next) => {
 app.route("/auth", auth);
 app.route("/", publicAccessRoutes);
 
+// Lightweight in-isolate rate limit for the public waitlist form (10 submissions per IP per 10 min).
+const waitlistHits = new Map<string, number[]>();
+const WAITLIST_WINDOW_MS = 10 * 60_000;
+const WAITLIST_MAX_HITS = 10;
+
+function allowWaitlistHit(ip: string, now: number): boolean {
+  if (waitlistHits.size > 5000) waitlistHits.clear();
+  const kept = (waitlistHits.get(ip) ?? []).filter((t) => now - t < WAITLIST_WINDOW_MS);
+  if (kept.length >= WAITLIST_MAX_HITS) {
+    waitlistHits.set(ip, kept);
+    return false;
+  }
+  kept.push(now);
+  waitlistHits.set(ip, kept);
+  return true;
+}
+
+app.post("/waitlist", async (c) => {
+  const body = await json(c);
+  // Honeypot: bots filling the hidden field get a quiet 200 without touching D1.
+  if (typeof body.website === "string" && body.website.trim() !== "") return c.json({ ok: true });
+  const ip = c.req.header("CF-Connecting-IP") ?? c.req.header("X-Forwarded-For")?.split(",")[0]?.trim() ?? "";
+  const now = Date.now();
+  if (ip && !allowWaitlistHit(ip, now)) throw new ApiError(429, "rate_limited", "too many requests — try again in a few minutes");
+  const email = ok(rules.email(body.email), "email");
+  const name = typeof body.name === "string" ? body.name.trim().slice(0, 80) : "";
+  if (!isAdmin(c.env, email)) {
+    await db.joinWaitlist(c.env.DB, { id: uuidv7(now), email, name, now });
+  }
+  return c.json({ ok: true });
+});
+
 async function sessionUser(c: C): Promise<Required<Me> | null> {
   const token = getCookie(c, SESSION_COOKIE);
   const user = token ? await db.userBySession(c.env.DB, await sha256hex(token), Date.now()) : null;
@@ -170,6 +202,45 @@ admin.post("/access-requests/:id/approve", async (c) => {
 admin.post("/access-requests/:id/reject", async (c) => {
   decided(await db.rejectRequest(c.env.DB, uuidParam(c.req.param("id")), rules.normalizeEmail(c.get("user").email), Date.now()));
   return c.json({ requests: await requests(c) } satisfies AccessRequestsResponse);
+});
+
+admin.get("/waitlist", async (c) => {
+  const raw = c.req.query("after");
+  const after = raw ? db.parseWaitlistCursor(raw) : null;
+  if (raw && !after) throw badRequest("after must be the cursor a page returned");
+  const limRaw = c.req.query("limit");
+  const limit = limRaw ? Number.parseInt(limRaw, 10) : 50;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw badRequest("limit must be between 1 and 100");
+  return c.json((await db.pendingWaitlist(c.env.DB, after, limit)) satisfies WaitlistResponse);
+});
+
+admin.post("/waitlist/decide", async (c) => {
+  const body = await json(c);
+  const action = body.action;
+  if (action !== "approve" && action !== "reject") throw badRequest("action must be approve or reject");
+  const hasCount = body.count !== undefined;
+  const hasIds = body.ids !== undefined;
+  if (hasCount === hasIds) throw badRequest("send either count or ids");
+  let count: number | undefined;
+  let ids: string[] | undefined;
+  if (hasCount) {
+    if (typeof body.count !== "number" || !Number.isInteger(body.count) || body.count < 1 || body.count > 500) {
+      throw badRequest("count must be an integer between 1 and 500");
+    }
+    count = body.count;
+  } else {
+    if (!Array.isArray(body.ids) || body.ids.length < 1 || body.ids.length > 500 || !body.ids.every((x) => isUuid(x))) {
+      throw badRequest("ids must be 1 to 500 UUIDs");
+    }
+    ids = [...new Set(body.ids as string[])];
+  }
+  const now = Date.now();
+  const by = rules.normalizeEmail(c.get("user").email);
+  const n = await db.decideWaitlist(c.env.DB, { action, count, ids, by, now });
+  if (action === "approve" && n > 0) c.executionCtx.waitUntil(flushWaitlistEmails(c.env, now));
+  const page = await db.pendingWaitlist(c.env.DB, null, 50);
+  const res: WaitlistDecideResponse = { decided: n, ...page, ...(action === "approve" ? { allowlist: await allowlist(c) } : {}) };
+  return c.json(res);
 });
 
 app.route("/admin", admin);
@@ -569,6 +640,7 @@ const BALANCE_RUN = { maxGroups: 20, maxRows: 200_000, everyMs: 20 * 3600_000 };
 async function scheduled(controller: ScheduledController, env: CloudflareBindings, ctx: ExecutionContext) {
   const now = controller.scheduledTime;
   ctx.waitUntil(flushEmailQueue(env, Date.now()).catch((e: unknown) => console.error("email: flush failed", e)));
+  ctx.waitUntil(flushWaitlistEmails(env, Date.now()).catch((e: unknown) => console.error("email: waitlist flush failed", e)));
   const recheck = new Date(now).getUTCHours() >= 20;
   ctx.waitUntil(db.checkBalances(env.DB, now, { ...BALANCE_RUN, recheck }).catch((e: unknown) => console.error("balances: check failed", e)));
 }

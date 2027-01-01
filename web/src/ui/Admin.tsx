@@ -1,8 +1,8 @@
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
-import type { AccessApproveResponse, AccessRequest, AccessRequestsResponse, Allowlist } from "../../../shared/api";
+import type { AccessApproveResponse, AccessRequest, AccessRequestsResponse, Allowlist, WaitlistDecideResponse, WaitlistResponse } from "../../../shared/api";
 import * as rules from "../../../shared/rules";
-import { accessRequests, loadRequests } from "../store/access";
+import { accessRequests, loadRequests, pendingAdminCount, waitlist } from "../store/access";
 import { api, type ApiResult } from "../store/api";
 import { appUsers, me, say } from "../store/state";
 import { searchUsers } from "../store/users";
@@ -38,7 +38,8 @@ export function AdminScreen() {
 
 function Admin() {
   const access = useAccess();
-  const reqs = accessRequests.value;
+  const loaded = accessRequests.value !== null || waitlist.value !== null;
+  const total = pendingAdminCount();
   // Someone may have asked since the last check.
   useEffect(() => {
     void loadRequests();
@@ -48,13 +49,14 @@ function Admin() {
     <div class="screen admin">
       <main class="scroll banded" ref={scrollRef}>
         <Band path="~/admin" title="admin" backTo="/" right={<Status />}>
-          <div class="band-sub">{reqs ? waiting(reqs.length) : "who can sign in"}</div>
+          <div class="band-sub">{loaded ? waiting(total) : "who can sign in"}</div>
         </Band>
         {desk.value ? (
           // Desktop: the lists on the left, the ways to let someone in on the right.
           <div class="cols">
             <div>
               <PendingRequests />
+              <WaitlistPane />
               <WhoPane access={access} />
             </div>
             <div>
@@ -65,6 +67,7 @@ function Admin() {
         ) : (
           <>
             <PendingRequests />
+            <WaitlistPane />
             <InviteLinkPane />
             <AllowPane access={access} />
             <WhoPane access={access} />
@@ -72,6 +75,158 @@ function Admin() {
         )}
       </main>
     </div>
+  );
+}
+
+const BATCHES = [5, 10, 50, 100] as const;
+
+function WaitlistPane() {
+  const data = waitlist.value;
+  const [selected, setSelected] = useState<string[]>([]);
+  const [custom, setCustom] = useState("");
+  const [armed, setArmed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [err, setErr] = useState("");
+
+  if (!data || (data.total === 0 && !err)) return null;
+  const entries = data.entries;
+  const total = data.total;
+  const selSet = new Set(selected.filter((id) => entries.some((e) => e.id === id)));
+
+  const toggle = (id: string) => {
+    setArmed(null);
+    setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  };
+
+  const run = async (body: { action: "approve" | "reject"; count?: number; ids?: string[] }, confirmKey?: string) => {
+    if (confirmKey && armed !== confirmKey) return setArmed(confirmKey);
+    setArmed(null);
+    setBusy(true);
+    const r = await api<WaitlistDecideResponse>("POST", "/admin/waitlist/decide", body);
+    setBusy(false);
+    if (!r.ok) return setErr(r.status === 0 ? "an internet connection is required." : r.message);
+    setErr("");
+    waitlist.value = { entries: r.data.entries, total: r.data.total, next: r.data.next };
+    if (r.data.allowlist) allowlistCache.value = r.data.allowlist;
+    setSelected([]);
+    setCustom("");
+    say(`${r.data.decided} ${r.data.decided === 1 ? "person" : "people"} ${body.action === "approve" ? "approved" : "rejected"}`);
+  };
+
+  const more = async () => {
+    if (!data.next || loadingMore) return;
+    setLoadingMore(true);
+    const r = await api<WaitlistResponse>("GET", `/admin/waitlist?after=${encodeURIComponent(data.next)}`);
+    setLoadingMore(false);
+    if (!r.ok) return setErr(r.status === 0 ? "an internet connection is required." : r.message);
+    waitlist.value = { entries: [...entries, ...r.data.entries], total: r.data.total, next: r.data.next };
+  };
+
+  const customN = Number.parseInt(custom, 10);
+  const validCustom = Number.isInteger(customN) && customN >= 1 && customN <= 500;
+
+  return (
+    <Pane title={`waitlist (${total})`}>
+      <p class="dim">oldest signups first. approving lets them sign in with google and emails them.</p>
+      {selSet.size > 0 ? (
+        <div class="wl-bar">
+          <Btn primary disabled={busy} onClick={() => void run({ action: "approve", ids: [...selSet] })}>
+            approve selected ({selSet.size})
+          </Btn>
+          <Btn danger disabled={busy} armed={armed === "rej-sel"} onClick={() => void run({ action: "reject", ids: [...selSet] }, "rej-sel")}>
+            {armed === "rej-sel" ? `reject ${selSet.size}?` : `reject selected (${selSet.size})`}
+          </Btn>
+          <Btn quiet disabled={busy} onClick={() => (setSelected([]), setArmed(null))}>
+            clear
+          </Btn>
+        </div>
+      ) : (
+        <>
+          <div class="wl-bar">
+            {BATCHES.map((n, i) => {
+              const prev = i === 0 ? 0 : BATCHES[i - 1]!;
+              if (i > 0 && total <= prev) return null;
+              const take = Math.min(n, total);
+              const k = `app-${n}`;
+              const isArmed = armed === k;
+              return (
+                <Btn key={n} primary={isArmed} armed={isArmed} disabled={busy} onClick={() => void run({ action: "approve", count: take }, take >= 10 ? k : undefined)}>
+                  {isArmed ? `approve ${take}?` : take < n ? `approve all (${take})` : `approve ${n}`}
+                </Btn>
+              );
+            })}
+          </div>
+          <form
+            class="wl-custom"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (validCustom) void run({ action: "approve", count: Math.min(customN, total) }, `cust-app-${customN}`);
+            }}
+          >
+            <label class="sr" for="wl-batch">
+              custom batch size
+            </label>
+            <Field
+              id="wl-batch"
+              value={custom}
+              placeholder="batch size (1-500)"
+              inputMode="numeric"
+              maxLength={3}
+              onInput={(e) => (setCustom((e.target as HTMLInputElement).value.replace(/\D/g, "")), setArmed(null))}
+            />
+            <Btn type="submit" disabled={busy || !validCustom} armed={armed === `cust-app-${customN}`}>
+              {armed === `cust-app-${customN}` ? `approve ${Math.min(customN, total)}?` : "approve n"}
+            </Btn>
+            <Btn
+              danger
+              disabled={busy || !validCustom}
+              armed={armed === `cust-rej-${customN}`}
+              onClick={() => validCustom && void run({ action: "reject", count: Math.min(customN, total) }, `cust-rej-${customN}`)}
+            >
+              {armed === `cust-rej-${customN}` ? `reject ${Math.min(customN, total)}?` : "reject n"}
+            </Btn>
+          </form>
+        </>
+      )}
+      {entries.map((entry) => (
+        <div class="req" key={entry.id}>
+          <input
+            type="checkbox"
+            class="wl-chk"
+            aria-label={`select ${entry.email}`}
+            checked={selSet.has(entry.id)}
+            onChange={() => toggle(entry.id)}
+          />
+          <span class="who">
+            <span class="nm">{entry.email}</span>
+            <span class="sub">
+              {entry.name ? `${entry.name} · ` : ""}joined {ago(entry.created_at)}
+            </span>
+          </span>
+          <span class="keys">
+            <Btn danger disabled={busy} label={`reject ${entry.email}`} onClick={() => void run({ action: "reject", ids: [entry.id] })}>
+              reject
+            </Btn>
+            <Btn primary disabled={busy} label={`approve ${entry.email}`} onClick={() => void run({ action: "approve", ids: [entry.id] })}>
+              approve
+            </Btn>
+          </span>
+        </div>
+      ))}
+      {data.next && (
+        <div class="wl-bar">
+          <Btn disabled={loadingMore} onClick={() => void more()}>
+            {loadingMore ? "loading…" : `load more (${total - entries.length} left)`}
+          </Btn>
+        </div>
+      )}
+      {err && (
+        <p class="neg" role="alert">
+          {err}
+        </p>
+      )}
+    </Pane>
   );
 }
 

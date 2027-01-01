@@ -755,10 +755,11 @@ export function LoginScreen({ next }: { next: string }) {
               </p>
             )
           )}
-          <div style={{ marginTop: "24px" }}>
+          <div style={{ marginTop: "24px" }} class="actions">
             <Btn primary href={`/api/auth/google?next=${encodeURIComponent(next)}`} external>
               {notInvited ? "try another google account" : "sign in with google"}
             </Btn>
+            <Btn href={notInvited && rejected ? `/waitlist?email=${encodeURIComponent(rejected)}` : "/waitlist"}>join waitlist</Btn>
           </div>
           <p class="dim" style={{ marginTop: "20px" }}>
             <a href="/privacy">privacy policy</a>

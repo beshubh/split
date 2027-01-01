@@ -436,7 +436,7 @@ a {
   align-items: center;
 }
 .rule::after {
-  content: "────────────────────────────────────────────────────────────────────────────────────────────────────";
+  content: "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────";
   flex: 1;
   overflow: hidden;
   color: var(--line);
@@ -529,6 +529,30 @@ a {
 }
 .meter .fill-neg {
   color: var(--neg);
+}
+
+.kv.bals {
+  align-content: center;
+  padding: 6px 0;
+}
+.kv.bals > :first-child {
+  overflow-wrap: anywhere;
+}
+.kv.bals .meter {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  line-height: 18px;
+}
+/* who → whom, and how much: breaks at the arrow before it hides anyone's name */
+.row.pays {
+  padding-block: 8px;
+}
+.row.pays .num {
+  padding-left: 1ch;
+}
+.row.pays .nm {
+  display: inline-block;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- forms ---------- */
@@ -1219,6 +1243,20 @@ p {
 .entry .who {
   font-size: 13px;
 }
+/* Paid in another currency: both amounts, on two tight lines that stay inside the row. */
+@media (max-width: 1199.98px) {
+  .entry.two {
+    grid-template-rows: 22px 32px;
+  }
+  .entry.two .who {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    align-self: center;
+    line-height: 16px;
+    white-space: normal;
+  }
+}
 .entry .mine {
   font-weight: 700;
 }
@@ -1571,6 +1609,39 @@ p {
 .req .keys {
   display: flex;
   gap: 8px;
+}
+.wl-bar,
+.wl-custom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+.wl-custom .field {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.wl-chk {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.wl-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+.hp {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
 }
 .access .kv {
   min-height: 60px;
@@ -2538,6 +2609,7 @@ p {
   .side .row.grp {
     grid-template-columns: 40px minmax(0, 1fr);
     min-height: 64px;
+    padding-block: 7px;
   }
   .side .blk {
     width: 40px;
@@ -2547,11 +2619,13 @@ p {
   .side .grp .nm {
     font-size: 15px;
   }
+  /* An amount too long to sit beside the words goes under them: never cut a digit off. */
   .side .bal {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 8px;
+    gap: 0 8px;
     color: var(--dim);
     font-size: 13px;
     line-height: 20px;
@@ -2663,7 +2737,7 @@ p {
   .home .ledger-head,
   .home .entry {
     display: grid;
-    grid-template-columns: 6ch minmax(0, 1fr) 14ch 12ch;
+    grid-template-columns: 6ch minmax(0, 1fr) 14ch max(12ch, var(--mine, 12ch));
     grid-template-rows: none;
     align-items: center;
     column-gap: 12px;
@@ -2705,6 +2779,7 @@ p {
   }
   .home .entry .mine {
     grid-area: mine;
+    padding-left: 0;
   }
   .home .ledger .pay,
   .home .ledger .tot {
@@ -2810,7 +2885,17 @@ p {
   /* 47ch of fixed tracks and 60 px of gaps: at 1200 px that leaves the description ~133 px. */
   .ledger-head,
   .entry {
-    grid-template-columns: 6ch minmax(0, 1fr) 8ch 11ch 10ch 12ch;
+    /* Amounts always fit (--mine, --tot-part, from ui/Group.tsx); names take what they need as the
+       window grows. An amount in two currencies goes on one line (--tot) only once that leaves the
+       description 16ch, and on two until then: × 1000 makes it a switch, not a half-wide column. */
+    --w-pay: clamp(8ch, 8ch + (100% - 640px) * 0.65, var(--pay, 8ch));
+    --w-tot: max(11ch, var(--tot, 11ch));
+    --w-mine: max(12ch, var(--mine, 12ch));
+    grid-template-columns:
+      6ch minmax(0, 1fr)
+      var(--w-pay)
+      clamp(max(11ch, var(--tot-part, 11ch)), (100% - 60px - 32ch - var(--w-pay) - var(--w-tot) - var(--w-mine)) * 1000, var(--w-tot))
+      10ch var(--w-mine);
     column-gap: 12px;
   }
   .ledger-head {
@@ -2856,6 +2941,14 @@ p {
     text-align: right;
     color: var(--dim);
     font-size: 13px;
+    line-height: 16px;
+  }
+  .entry.two .tot {
+    white-space: normal;
+  }
+  .entry .tot > span {
+    display: inline-block;
+    white-space: nowrap;
   }
   /* One line, always: a row is exactly --row tall. "not involved" is the longest, 12 chars at 12 px. */
   .entry .lbl {
@@ -2868,6 +2961,7 @@ p {
   }
   .entry .mine {
     grid-area: mine;
+    padding-left: 0;
   }
 
   .cols {
@@ -2951,7 +3045,7 @@ p {
 }
 @media (min-width: 1440px) {
   :root {
-    --aside-w: 320px;
+    --aside-w: clamp(320px, 320px + (100vw - 1440px) * 0.2, 400px);
   }
   .admin .cols {
     grid-template-columns: minmax(0, 1fr) 360px;
@@ -2969,7 +3063,7 @@ p {
   /* home's ledger has room for who paid, and how much */
   .home .ledger-head,
   .home .entry {
-    grid-template-columns: 6ch minmax(0, 1fr) 15ch 7ch 11ch 12ch;
+    grid-template-columns: 6ch minmax(0, 1fr) 15ch clamp(7ch, 7ch + (100% - 640px) * 0.7, var(--pay, 7ch)) max(11ch, var(--tot, 11ch)) max(12ch, var(--mine, 12ch));
   }
   .home .entry {
     grid-template-areas: "tag t where pay tot mine";

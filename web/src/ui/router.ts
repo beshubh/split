@@ -19,6 +19,7 @@ export type Route =
   | { s: "join"; code?: string }
   | { s: "invite"; token: string }
   | { s: "waiting" }
+  | { s: "waitlist" }
   | { s: "group"; gid: string; sheet?: { k: "add" } | { k: "edit"; eid: string } | { k: "pay"; from: string; to: string } }
   | { s: "settle"; gid: string; pay?: { from: string; to: string } }
   | { s: "info"; gid: string }
@@ -55,6 +56,7 @@ function parse(path: string): Route {
   if (a === "conflicts") return { s: "conflicts" };
   if (a === "invite" && b && !c) return { s: "invite", token: safeDecode(b) };
   if (a === "waiting" && !b) return { s: "waiting" };
+  if (a === "waitlist" && !b) return { s: "waitlist" };
   if (a === "join") return b ? { s: "join", code: safeDecode(b) } : { s: "join" };
   if (a === "g" && b) {
     if (!c) return { s: "group", gid: b };

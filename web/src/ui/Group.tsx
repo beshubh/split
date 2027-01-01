@@ -1,9 +1,10 @@
+import { Fragment } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatMoney } from "../../../shared/money";
 import { formsOpen, type GroupView, type LocalExpense, memberName, net } from "../store/state";
 import { older } from "../store/window";
 import { Band, Btn, Empty, Money, Pane, Rule, Status, Top } from "./components";
-import { dayLabel } from "./format";
+import { dayLabel, fitCh } from "./format";
 import { holdKeyboard } from "./keyboard";
 import { desk, wide } from "./layout";
 import { groupHue, names } from "./look";
@@ -43,21 +44,28 @@ function payerText(v: GroupView, e: LocalExpense): string {
 }
 
 /** The desktop ledger's "paid by" and "total" columns: payerText, split in two. */
-function payerName(v: GroupView, e: LocalExpense): string {
+export function payerName(v: GroupView, e: LocalExpense): string {
   const payers = e.shares.filter((s) => s.paid > 0);
   return payers.length === 1 ? memberName(v, payers[0]!.member_id) : `${payers.length} people`;
 }
 
-function totalText(v: GroupView, e: LocalExpense): string {
+/** One amount, or what was paid and what it counts as here. */
+function totalParts(v: GroupView, e: LocalExpense): string[] {
+  if (e.kind === "settlement") return ["settlement"];
   const converted = formatMoney(e.amount, v.group.currency);
-  return e.orig_currency && e.orig_amount ? `${formatMoney(e.orig_amount, e.orig_currency)} (${converted})` : converted;
+  return e.orig_currency && e.orig_amount ? [formatMoney(e.orig_amount, e.orig_currency), `(${converted})`] : [converted];
+}
+
+/** What an entry means for you: a payment's amount, or what you lent or owe. Null if you're not in it. */
+function effectOf(v: GroupView, e: LocalExpense): number | null {
+  const mine = e.shares.find((s) => s.member_id === v.group.my_member_id);
+  return mine ? mine.paid - mine.owed : null;
 }
 
 function Entry({ v, e }: { v: GroupView; e: LocalExpense }) {
   const cur = v.group.currency;
-  const mine = e.shares.find((s) => s.member_id === v.group.my_member_id);
-  const effect = mine ? mine.paid - mine.owed : null;
-  const cls = ["entry", e.pending && "pending", e.conflict && "conflict"].filter(Boolean).join(" ");
+  const effect = effectOf(v, e);
+  const cls = ["entry", e.orig_currency && "two", e.pending && "pending", e.conflict && "conflict"].filter(Boolean).join(" ");
   const settle = e.kind === "settlement";
   const from = settle ? e.shares.find((s) => s.paid > 0)?.member_id : undefined;
   const to = settle ? e.shares.find((s) => s.owed > 0)?.member_id : undefined;
@@ -68,9 +76,18 @@ function Entry({ v, e }: { v: GroupView; e: LocalExpense }) {
       <span class="tag">[{settle ? "paid" : e.category}]</span>
       <span class="ell t">{title}</span>
       <span class="lbl">{settle ? "" : effect === null ? "not involved" : effect === 0 ? "even" : effect > 0 ? "you lent" : "you owe"}</span>
-      <span class={e.orig_currency ? "who" : "who ell"}>{settle ? `settlement, ${formatMoney(e.amount, cur)}` : payerText(v, e)}</span>
-      {cols && <span class="pay ell">{settle ? memberName(v, from ?? "") : payerName(v, e)}</span>}
-      {cols && <span class="tot num ell">{settle ? "settlement" : totalText(v, e)}</span>}
+      <span class="who ell">{settle ? `settlement, ${formatMoney(e.amount, cur)}` : payerText(v, e)}</span>
+      {cols && <span class="pay ell">{payerName(v, e)}</span>}
+      {cols && (
+        <span class="tot num">
+          {totalParts(v, e).map((t, i) => (
+            <Fragment key={i}>
+              {i > 0 && " "}
+              <span>{t}</span>
+            </Fragment>
+          ))}
+        </span>
+      )}
       {settle ? (
         <Money v={e.amount} cur={cur} class="mine" />
       ) : effect === null || effect === 0 ? (
@@ -140,8 +157,20 @@ function Ledger({ v, scroller }: { v: GroupView; scroller: HTMLElement | null })
     };
   }, [virtual, scroller, list, offsets]);
 
+  // What the desktop columns have to hold, from every loaded entry, not just the rows on screen.
+  const fit = useMemo(() => {
+    if (!cols) return undefined;
+    const parts = v.entries.map((e) => totalParts(v, e));
+    return {
+      "--pay": fitCh(v.entries.map((e) => payerName(v, e)), 15, 24),
+      "--tot": fitCh(parts.map((p) => p.join(" ")), 13),
+      "--tot-part": fitCh(parts.flat(), 13),
+      "--mine": fitCh(v.entries.map((e) => formatMoney(e.kind === "settlement" ? e.amount : (effectOf(v, e) ?? 0), v.group.currency, { sign: "always" }))),
+    };
+  }, [cols, v]);
+
   const head = cols && (
-    <div class="ledger-head" aria-hidden="true">
+    <div class="ledger-head" style={fit} aria-hidden="true">
       <span />
       <span>description</span>
       <span>paid by</span>
@@ -151,7 +180,7 @@ function Ledger({ v, scroller }: { v: GroupView; scroller: HTMLElement | null })
   );
   if (!virtual) {
     return (
-      <div class="ledger">
+      <div class="ledger" style={fit}>
         {head}
         {list.map((it) => (it.k === "day" ? <DayRule key={it.key} label={it.label} /> : <Entry key={it.key} v={v} e={it.e} />))}
       </div>
@@ -161,7 +190,7 @@ function Ledger({ v, scroller }: { v: GroupView; scroller: HTMLElement | null })
   return (
     <>
       {head}
-      <div class="ledger virtual" ref={ref} style={{ height: `${offsets[list.length]}px` }} role="list" aria-label="expenses">
+      <div class="ledger virtual" ref={ref} style={{ ...fit, height: `${offsets[list.length]}px` }} role="list" aria-label="expenses">
         {list.slice(a, b).map((it, i) => (
           <div key={it.key} style={{ transform: `translateY(${offsets[a + i]}px)` }} role="listitem">
             {it.k === "day" ? <DayRule label={it.label} /> : <Entry v={v} e={it.e} />}

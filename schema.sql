@@ -1,4 +1,4 @@
--- split's database schema as it stands after migrations/0001 to 0007. For reading, not for running:
+-- split's database schema as it stands after migrations/0001 to 0008. For reading, not for running:
 -- migrations/ is what builds the database, so change it there first, then update this file.
 --
 -- How it fits together
@@ -9,7 +9,7 @@
 --                │            └──* activity
 --   users 1──* sessions, email_queue, oauth_codes, oauth_tokens, access_links
 --   oauth_clients 1──* oauth_codes, oauth_tokens
---   on their own: allowed_emails, access_requests, fx_rates, mutations
+--   on their own: allowed_emails, access_requests, waitlist, fx_rates, mutations
 --
 -- Conventions
 --
@@ -79,6 +79,21 @@ CREATE TABLE access_requests (
   decided_by       TEXT
 );
 CREATE INDEX idx_access_requests_status ON access_requests(status, created_at);
+
+-- Public waitlist signups, approved or rejected by admins in batches (oldest first).
+CREATE TABLE waitlist (
+  id                TEXT PRIMARY KEY,
+  email             TEXT NOT NULL UNIQUE CHECK (email = lower(trim(email))),
+  name              TEXT NOT NULL DEFAULT '',
+  status            TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')),
+  created_at        INTEGER NOT NULL,
+  decided_at        INTEGER,
+  decided_by        TEXT,
+  welcome_sent_at   INTEGER,
+  welcome_attempts  INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_waitlist_pending ON waitlist(status, created_at, id);
+CREATE INDEX idx_waitlist_welcome ON waitlist(decided_at) WHERE status = 'approved' AND welcome_sent_at IS NULL;
 
 -- ── groups and money ────────────────────────────────────────────────────────────────────────
 

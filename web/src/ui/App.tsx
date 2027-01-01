@@ -1,7 +1,7 @@
 import { useEffect } from "preact/hooks";
 import { watchRequests } from "../store/access";
 import { loaded, me, toast } from "../store/state";
-import { InviteScreen, WaitingScreen } from "./Access";
+import { InviteScreen, WaitingScreen, WaitlistScreen } from "./Access";
 import { AdminScreen } from "./Admin";
 import { ExpenseSheet } from "./ExpenseSheet";
 import { FriendScreen, FriendsScreen } from "./Friends";
@@ -37,6 +37,8 @@ function renderScreen(r: Route) {
       return <InviteScreen token={r.token} />;
     case "waiting":
       return <WaitingScreen />;
+    case "waitlist":
+      return <WaitlistScreen />;
     case "me":
       return <MeScreen />;
     case "admin":
@@ -70,11 +72,11 @@ export function App() {
   const admin = me.value?.is_admin === true;
   useEffect(() => (admin ? watchRequests() : undefined), [admin]);
   if (!loaded.value) return null;
-  if (!me.value && (r.s === "invite" || r.s === "waiting")) {
+  if (!me.value && (r.s === "invite" || r.s === "waiting" || r.s === "waitlist")) {
     return (
       <>
         <UpdateBar />
-        {r.s === "invite" ? <InviteScreen token={r.token} /> : <WaitingScreen />}
+        {r.s === "invite" ? <InviteScreen token={r.token} /> : r.s === "waiting" ? <WaitingScreen /> : <WaitlistScreen />}
       </>
     );
   }

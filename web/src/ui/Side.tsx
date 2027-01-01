@@ -1,5 +1,5 @@
 import { APP_NAME } from "../../../shared/constants";
-import { accessRequests } from "../store/access";
+import { pendingAdminCount } from "../store/access";
 import { groupView, me } from "../store/state";
 import { Btn, Count, Money, Rule, Status } from "./components";
 import { HomeActions, liveGroups } from "./Home";
@@ -70,7 +70,7 @@ export function Side() {
         <div class="side-admin">
           <a {...nav("admin")}>
             admin
-            <Count n={accessRequests.value?.length ?? 0} what="waiting for approval" />
+            <Count n={pendingAdminCount()} what="waiting for approval" />
           </a>
         </div>
       )}

@@ -13,7 +13,7 @@
  * Balances (members.balance) are stored. Shares change only through shareStmts, which moves the
  * balances in the same batch and aborts it unless the group still adds up to zero.
  */
-import type { AccessRequest, AccessRequestStatus, Activity, AllowedEmail, AppUser, Expense, ExpenseKind, ExpenseWrite, Group, InvitePreview, Me, MePatch, Member, OAuthGrant, OAuthScope, Share } from "../shared/api";
+import type { AccessRequest, AccessRequestStatus, Activity, AllowedEmail, AppUser, Expense, ExpenseKind, ExpenseWrite, Group, InvitePreview, Me, MePatch, Member, OAuthGrant, OAuthScope, Share, WaitlistEntry } from "../shared/api";
 import { ACTIVITY_PAGE, FRIEND_SCAN, LEDGER_HEAD, LEDGER_PAGE, LIMITS, SYNC_DIFF_MAX, SYNC_GROUPS_PER_RESPONSE, SYNC_PAGE } from "../shared/constants";
 import { uuidv7 } from "../shared/id";
 import type { LedgerKey } from "../shared/replica";
@@ -428,8 +428,177 @@ export async function allowAndApprove(db: DB, email: string, by: string, now: nu
           WHERE email = ?1 AND status = 'pending' RETURNING email, name, google_sub`,
       )
       .bind(email, by, now),
+    db
+      .prepare(
+        `UPDATE waitlist SET status = 'approved', decided_at = ?3, decided_by = ?2, welcome_sent_at = ?3
+          WHERE email = ?1 AND status = 'pending'`,
+      )
+      .bind(email, by, now),
   ]);
   return { added: (ins?.meta.changes ?? 0) > 0, approved: upd?.results[0] ?? null };
+}
+
+/** Public waitlist signup. Idempotent: already-allowed, approved, or rejected emails are left alone. */
+export async function joinWaitlist(db: DB, a: { id: string; email: string; name: string; now: number }): Promise<void> {
+  if (await isAllowedEmail(db, a.email)) return;
+  await db
+    .prepare(
+      `INSERT INTO waitlist (id, email, name, status, created_at)
+       VALUES (?1, ?2, ?3, 'pending', ?4)
+       ON CONFLICT (email) DO UPDATE SET
+         name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE waitlist.name END
+       WHERE waitlist.status = 'pending'`,
+    )
+    .bind(a.id, a.email, a.name, a.now)
+    .run();
+}
+
+export interface WaitlistCursor {
+  created_at: number;
+  id: string;
+}
+
+export function parseWaitlistCursor(raw: string): WaitlistCursor | null {
+  const m = /^(\d+)_([0-9a-f-]{36})$/.exec(raw);
+  return m ? { created_at: Number(m[1]), id: m[2]! } : null;
+}
+
+/** Pending waitlist entries oldest first (FIFO), paginated, with the total pending count. */
+export async function pendingWaitlist(
+  db: DB,
+  after: WaitlistCursor | null,
+  limit = 50,
+): Promise<{ entries: WaitlistEntry[]; total: number; next: string | null }> {
+  const cap = Math.max(1, Math.min(limit, 100));
+  const [cnt, list] = await db.batch([
+    db.prepare(`SELECT count(*) AS n FROM waitlist WHERE status = 'pending'`),
+    after
+      ? db
+          .prepare(
+            `SELECT id, email, name, created_at FROM waitlist
+              WHERE status = 'pending' AND (created_at, id) > (?1, ?2)
+              ORDER BY created_at ASC, id ASC LIMIT ?3`,
+          )
+          .bind(after.created_at, after.id, cap + 1)
+      : db
+          .prepare(
+            `SELECT id, email, name, created_at FROM waitlist
+              WHERE status = 'pending'
+              ORDER BY created_at ASC, id ASC LIMIT ?1`,
+          )
+          .bind(cap + 1),
+  ]);
+  const total = ((cnt?.results[0] as { n: number } | undefined)?.n ?? 0) as number;
+  const rows = (list?.results ?? []) as WaitlistEntry[];
+  const hasMore = rows.length > cap;
+  const entries = hasMore ? rows.slice(0, cap) : rows;
+  const last = entries[entries.length - 1];
+  return { entries, total, next: hasMore && last ? `${last.created_at}_${last.id}` : null };
+}
+
+/**
+ * Batch approve or reject pending waitlist entries in one atomic D1 batch.
+ * Either `count` (oldest N pending, FIFO) or explicit `ids` (up to 500 per call).
+ */
+export async function decideWaitlist(
+  db: DB,
+  a: { action: "approve" | "reject"; count?: number; ids?: string[]; by: string; now: number },
+): Promise<number> {
+  const status = a.action === "approve" ? "approved" : "rejected";
+  const stmts: Stmt[] = [];
+  if (a.ids) {
+    const idsJson = JSON.stringify(a.ids);
+    if (a.action === "approve") {
+      stmts.push(
+        db
+          .prepare(
+            `INSERT INTO allowed_emails (email, added_by, created_at)
+             SELECT email, ?2, ?3 FROM waitlist
+              WHERE status = 'pending' AND id IN (SELECT value FROM json_each(?1))
+             ON CONFLICT (email) DO NOTHING`,
+          )
+          .bind(idsJson, a.by, a.now),
+        db
+          .prepare(
+            `UPDATE access_requests SET status = 'approved', decided_at = ?3, decided_by = ?2
+              WHERE status = 'pending' AND email IN (
+                SELECT email FROM waitlist WHERE status = 'pending' AND id IN (SELECT value FROM json_each(?1))
+              )`,
+          )
+          .bind(idsJson, a.by, a.now),
+      );
+    }
+    stmts.push(
+      db
+        .prepare(
+          `UPDATE waitlist SET status = ?4, decided_at = ?3, decided_by = ?2
+            WHERE status = 'pending' AND id IN (SELECT value FROM json_each(?1))`,
+        )
+        .bind(idsJson, a.by, a.now, status),
+    );
+  } else {
+    const n = Math.max(1, Math.min(a.count ?? 1, 500));
+    if (a.action === "approve") {
+      stmts.push(
+        db
+          .prepare(
+            `INSERT INTO allowed_emails (email, added_by, created_at)
+             SELECT email, ?2, ?3 FROM waitlist
+              WHERE status = 'pending'
+              ORDER BY created_at ASC, id ASC LIMIT ?1
+             ON CONFLICT (email) DO NOTHING`,
+          )
+          .bind(n, a.by, a.now),
+        db
+          .prepare(
+            `UPDATE access_requests SET status = 'approved', decided_at = ?3, decided_by = ?2
+              WHERE status = 'pending' AND email IN (
+                SELECT email FROM waitlist WHERE status = 'pending' ORDER BY created_at ASC, id ASC LIMIT ?1
+              )`,
+          )
+          .bind(n, a.by, a.now),
+      );
+    }
+    stmts.push(
+      db
+        .prepare(
+          `UPDATE waitlist SET status = ?4, decided_at = ?3, decided_by = ?2
+            WHERE id IN (
+              SELECT id FROM waitlist WHERE status = 'pending' ORDER BY created_at ASC, id ASC LIMIT ?1
+            )`,
+        )
+        .bind(n, a.by, a.now, status),
+    );
+  }
+  const res = await db.batch(stmts);
+  return res[res.length - 1]?.meta.changes ?? 0;
+}
+
+export interface PendingWelcome {
+  id: string;
+  email: string;
+  name: string;
+  decided_at: number;
+}
+
+export async function pendingWaitlistWelcomes(db: DB, max = 20): Promise<PendingWelcome[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, email, name, decided_at FROM waitlist
+        WHERE status = 'approved' AND welcome_sent_at IS NULL AND welcome_attempts < 5
+        ORDER BY decided_at ASC, id ASC LIMIT ?1`,
+    )
+    .bind(max)
+    .all<PendingWelcome>();
+  return results;
+}
+
+export async function markWaitlistWelcomeSent(db: DB, id: string, now: number): Promise<void> {
+  await db.prepare(`UPDATE waitlist SET welcome_sent_at = ?2 WHERE id = ?1`).bind(id, now).run();
+}
+
+export async function markWaitlistWelcomeFailed(db: DB, id: string): Promise<void> {
+  await db.prepare(`UPDATE waitlist SET welcome_attempts = welcome_attempts + 1 WHERE id = ?1`).bind(id).run();
 }
 
 /**

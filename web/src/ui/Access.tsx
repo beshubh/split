@@ -3,6 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { AccessLink, AccessLinkPreview } from "../../../shared/api";
 import { ACCESS_LINK_MINUTES, APP_NAME } from "../../../shared/constants";
+import * as rules from "../../../shared/rules";
 import { accessStatus, activateAccess, cancelAccess } from "../store/access";
 import { api } from "../store/api";
 import { sessionReady } from "../store/session";
@@ -398,5 +399,106 @@ function Step({ done, children }: { done?: boolean; children: ComponentChildren 
         <span class="sr">{done ? ", done" : ", waiting"}</span>
       </span>
     </li>
+  );
+}
+
+/** Public waitlist signup at /waitlist. */
+export function WaitlistScreen() {
+  const initialEmail = new URLSearchParams(location.search).get("email")?.slice(0, 254) ?? "";
+  const [email, setEmail] = useState(initialEmail);
+  const [name, setName] = useState("");
+  const [website, setWebsite] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [joined, setJoined] = useState<string | null>(null);
+
+  if (hasSession()) {
+    return (
+      <Gate title="waitlist">
+        <h1 class="lead">you already have access.</h1>
+        <p class="dim">no waitlist needed — you're signed in.</p>
+        <Btn primary class="wide" href="/">
+          open {APP_NAME}
+        </Btn>
+      </Gate>
+    );
+  }
+
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    const v = rules.email(email);
+    if (!v.ok) return setErr(v.error);
+    setBusy(true);
+    setErr("");
+    const r = await api<{ ok: true }>("POST", "/waitlist", { email: v.value, name: name.trim().slice(0, 80), website });
+    setBusy(false);
+    if (!r.ok) return setErr(r.status === 0 ? "an internet connection is required to join the waitlist." : r.message);
+    setJoined(v.value);
+  };
+
+  if (joined) {
+    return (
+      <Gate title="waitlist">
+        <Lead role="status">you're on the waitlist.</Lead>
+        <p class="dim">
+          we'll email <span class="b fg">{joined}</span> as soon as your spot opens up. we're letting people in in batches.
+        </p>
+        <Btn class="wide" href="/login">
+          back to sign in
+        </Btn>
+      </Gate>
+    );
+  }
+
+  return (
+    <Gate title="join the waitlist">
+      <h1 class="lead">request early access to {APP_NAME}.</h1>
+      <p class="dim">split expenses with friends, works offline, settles in the fewest payments. we approve people in batches.</p>
+      <p class="note">enter your google account email — you won't be able to sign in with any other email.</p>
+      <form onSubmit={submit} class="wl-form">
+        <label class="sr" for="wl-email">
+          google account email
+        </label>
+        <Field
+          id="wl-email"
+          value={email}
+          placeholder="you@gmail.com"
+          inputMode="email"
+          autoCapitalize="off"
+          autocomplete="email"
+          spellcheck={false}
+          maxLength={254}
+          onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
+        />
+        <label class="sr" for="wl-name">
+          your name (optional)
+        </label>
+        <Field
+          id="wl-name"
+          value={name}
+          placeholder="your name (optional)"
+          autocomplete="name"
+          maxLength={80}
+          onInput={(e) => setName((e.target as HTMLInputElement).value)}
+        />
+        <input
+          class="hp"
+          tabIndex={-1}
+          aria-hidden="true"
+          autocomplete="off"
+          value={website}
+          onInput={(e) => setWebsite((e.target as HTMLInputElement).value)}
+        />
+        <div class="err" role="alert">
+          {err}
+        </div>
+        <Btn primary type="submit" class="wide" disabled={busy}>
+          {busy ? "joining…" : "join waitlist"}
+        </Btn>
+      </form>
+      <p class="foot">
+        already invited? <a href="/login">sign in</a>
+      </p>
+    </Gate>
   );
 }

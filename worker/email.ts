@@ -322,6 +322,32 @@ export async function sendAccessApproved(env: EmailEnv, a: Approved, now: number
   if (!r.ok) console.warn(`email: approval not sent (${r.error})`);
 }
 
+/** Sends up to `max` queued welcome emails for approved waitlist signups; stops cleanly on 429. */
+export async function flushWaitlistEmails(env: EmailEnv, now: number, opts: { fetcher?: typeof fetch; max?: number } = {}): Promise<FlushResult> {
+  const key = env.RESEND_API_KEY;
+  const out: FlushResult = { sent: 0, failed: 0, deferred: 0 };
+  if (!key) return out;
+  const fetcher = opts.fetcher ?? fetch;
+  const rows = await db.pendingWaitlistWelcomes(env.DB, opts.max ?? 20);
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const r = await sendEmail(key, renderAccessApproved(row.email, row.name), `waitlist-approved/${await sha256hex(`${row.id}:${row.decided_at}`)}`, fetcher);
+    if (r.ok) {
+      await db.markWaitlistWelcomeSent(env.DB, row.id, now);
+      out.sent++;
+    } else if (r.busy) {
+      console.warn("email: resend rate limit on waitlist welcomes, rest wait for next run");
+      out.deferred = rows.length - i;
+      break;
+    } else {
+      console.warn(`email: waitlist welcome not sent (${r.error})`);
+      await db.markWaitlistWelcomeFailed(env.DB, row.id);
+      out.failed++;
+    }
+  }
+  return out;
+}
+
 interface FlushResult {
   sent: number;
   failed: number;

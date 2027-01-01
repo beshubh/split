@@ -2,6 +2,13 @@ import type { Category } from "../../../shared/constants";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
+/**
+ * The longest of some texts as a CSS width, for a column that has to fit them. `px` is the size
+ * they're set in: columns are measured in the page's own 15 px characters.
+ */
+export const fitCh = (texts: string[], px = 15, max = Infinity) =>
+  `calc(${(Math.min(max, texts.reduce((n, t) => Math.max(n, t.length), 0)) * px) / 15}ch + 2px)`;
+
 /** "2026-12-28" -> "28 dec", with the year when it isn't this year. */
 export function dayLabel(d: string): string {
   const [y, m, day] = d.split("-");

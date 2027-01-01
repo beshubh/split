@@ -256,3 +256,25 @@ export interface OAuthGrant {
 export interface OAuthGrantsResponse {
   grants: OAuthGrant[];
 }
+
+/** One person waiting on the public /waitlist signup queue. */
+export interface WaitlistEntry {
+  id: string;
+  email: string;
+  name: string;
+  created_at: number;
+}
+
+export interface WaitlistResponse {
+  entries: WaitlistEntry[];
+  total: number;
+  next: string | null;
+}
+
+export interface WaitlistDecideResponse {
+  decided: number;
+  entries: WaitlistEntry[];
+  total: number;
+  next: string | null;
+  allowlist?: Allowlist;
+}

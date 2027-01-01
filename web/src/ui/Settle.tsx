@@ -40,7 +40,7 @@ export function Suggested({ v, fromGroup, sel }: { v: GroupView; fromGroup?: boo
         return (
           <a
             key={`${p.from}-${p.to}`}
-            class={on ? "row on" : "row"}
+            class={on ? "row pays on" : "row pays"}
             href={`${base}/${p.from}/${p.to}`}
             onClick={link}
             aria-current={on ? "true" : undefined}
@@ -48,8 +48,8 @@ export function Suggested({ v, fromGroup, sel }: { v: GroupView; fromGroup?: boo
             <span class="mark" aria-hidden="true">
               {">"}
             </span>
-            <span class={`ell${p.from === me || p.to === me ? " b" : ""}`}>
-              {memberName(v, p.from)} → {memberName(v, p.to)}
+            <span class={p.from === me || p.to === me ? "b" : undefined}>
+              <span class="nm">{memberName(v, p.from)}</span> <span class="nm">→ {memberName(v, p.to)}</span>
             </span>
             <Money v={p.amount} cur={v.group.currency} />
           </a>
@@ -60,7 +60,7 @@ export function Suggested({ v, fromGroup, sel }: { v: GroupView; fromGroup?: boo
   );
 }
 
-/** Everyone's balance with a text bar, most owed first. */
+/** Everyone's balance, most owed first, with a text bar under the name so neither cuts the other short. */
 export function Balances({ v }: { v: GroupView }) {
   const cur = v.group.currency;
   const max = Math.max(1, ...Object.values(v.bal).map(Math.abs));
@@ -70,11 +70,10 @@ export function Balances({ v }: { v: GroupView }) {
         .slice()
         .sort((a, b) => (v.bal[b.id] ?? 0) - (v.bal[a.id] ?? 0))
         .map((m) => (
-          <div class="kv" key={m.id}>
-            <span class="ell">
-              {memberName(v, m.id)} <Meter v={v.bal[m.id] ?? 0} max={max} width={8} />
-            </span>
+          <div class="kv bals" key={m.id}>
+            <span>{memberName(v, m.id)}</span>
             {(v.bal[m.id] ?? 0) === 0 ? <span class="dim">settled</span> : <Money v={v.bal[m.id] ?? 0} cur={cur} sign />}
+            <Meter v={v.bal[m.id] ?? 0} max={max} width={16} />
           </div>
         ))}
     </>
